@@ -163,6 +163,14 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
         run = lambda path: self.tools.run({"function": {"name": "write", "arguments": json.dumps({"path": path})}})
         self.assertEqual((await run("/"), await run("/tmp")), ("Error: write may not go there", "wrote /tmp"))
 
+    async def test_terminal_marker_is_ready_before_the_first_prompt(self):
+        with mock.patch.dict(self.terminal.TIMES, run=(1, 1, 2, 1)):
+            shell = self.terminal.Shell()
+            self.addCleanup(shell.close)
+            await self.terminal.follow(shell, "run")
+        self.assertFalse(shell.busy)
+        self.assertEqual(shell.status, "0")
+
     async def test_terminal_keeps_its_session_and_hands_control_back(self):
         async def run(**arguments) -> str:
             result = await self.terminal.terminal(**arguments)

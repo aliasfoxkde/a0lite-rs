@@ -48,10 +48,12 @@ def clean(text: str) -> str:
 
 
 @extensible
-def spawn(marker: str) -> tuple[list[str], dict[str, str]]:
+def spawn(marker: str, rcfile: Path | None = None) -> tuple[list[str], dict[str, str]]:
     """What a session runs, and its environment: a bash whose prompt is `marker`, the exit code and `]`."""
     env = os.environ | {"PS1": marker + "$?]", "PS2": "", "HISTFILE": "/dev/null", "PAGER": "cat", "GIT_PAGER": "cat"}
-    return ["bash", "--noprofile", "--norc", "--noediting"], env
+    args = ["bash", "--noprofile", "--noediting"]
+    args.extend(("--rcfile", str(rcfile)) if rcfile else ("--norc",))
+    return args, env
 
 
 class Shell:
@@ -68,7 +70,8 @@ class Shell:
         self.started = False  # whether its first prompt was waited for
         self.background = False  # whether the agent was promised a message when what runs here ends
         self.command, self.since = "", 0.0  # what was last run here, and when it started
-        argv, env = spawn(marker)
+        self.script.write_text(f"PS1={shlex.quote(marker + '$?]')}\n", encoding="utf-8")
+        argv, env = spawn(marker, self.script)
         self.pid, self.master = pty.fork()
         if not self.pid:  # the child becomes the shell, with the pseudo-terminal as its terminal
             try:
