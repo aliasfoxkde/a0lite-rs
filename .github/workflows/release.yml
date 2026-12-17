@@ -40,13 +40,12 @@ jobs:
           install -D -m 0755 target/release/caffeine dist/caffeine-linux-x86_64
           install -D -m 0755 bin/caffeine-amortyx dist/caffeine-amortyx
           (cd dist && sha256sum caffeine-linux-x86_64 caffeine-amortyx > SHA256SUMS)
-      - name: Publish prototype prerelease
+      - name: Publish prototype release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="Linux x86_64 prototype binary and Amortyx config wrapper for local testing. The binary supports --version, launch-option validation, and pipe --check; agent turns, provider calls, terminal tools, APIs, and plugins are still in development. See the repository README for current scope."
+          notes="Linux x86_64 prototype binary and Amortyx config wrapper for evaluation. The binary supports --version, bounded help, launch-option validation, and pipe --check. Agent turns, provider calls, terminal tools, persistence, APIs, and plugins remain in development. This is an official GitHub release of an incomplete prototype; it does not claim feature parity or stable cross-platform support. See the repository README for current scope."
           gh release create "$GITHUB_REF_NAME" \
             dist/caffeine-linux-x86_64 dist/caffeine-amortyx dist/SHA256SUMS \
             --title "$GITHUB_REF_NAME" \
-            --prerelease \
             --notes "$notes"

@@ -4,7 +4,7 @@ Caffeine-cli is a Rust agent runtime in development. The retained Python A0 Lite
 
 ## Current release
 
-The [Linux x86_64 prerelease](https://github.com/aliasfoxkde/caffeine-cli/releases) is an early prototype. Download `caffeine-linux-x86_64`, `caffeine-amortyx`, and `SHA256SUMS` from the newest `v0.1.0.<commit-hash>` release. It supports `caffeine --version`, `caffeine help [--json]`, launch-option validation, and `caffeine pipe --check`. Agent turns, model requests, terminal tools, persistence, API/MCP, and plugin execution are not implemented yet.
+The [official Linux x86_64 release](https://github.com/aliasfoxkde/caffeine-cli/releases) is an early prototype for evaluation. Download `caffeine-linux-x86_64`, `caffeine-amortyx`, and `SHA256SUMS` from the newest `v0.1.0.<commit-hash>` release. It supports `caffeine --version`, `caffeine help [--json]`, launch-option validation, and `caffeine pipe --check`. Agent turns, model requests, terminal tools, persistence, API/MCP, and plugin execution are not implemented yet. The release is official; feature parity is still in progress.
 
 Verify the downloaded assets and install both commands on `PATH`:
 
