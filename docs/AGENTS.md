@@ -1,0 +1,30 @@
+# Documentation
+
+## Purpose
+
+Own the repository quality plan, audit records, and project guidance that does not belong in source contracts.
+
+## Ownership
+
+- `README.md` maps project documents.
+- `PROJECT_STRUCTURE.md` maps source and runtime boundaries.
+- `CONVENTIONS.md` owns naming, dependency, benchmark and parity practices.
+- `AI_WORKFLOW.md` owns the repeatable agent change and verification sequence.
+- `QUALITY_PLAN.md` tracks audit findings, quality targets, work status, and phase acceptance gates.
+- `UPSTREAM_AUDIT.md` records reviewed changes from the original A0 Lite source and their Rust port/defer decisions.
+
+## Local Contracts
+
+- Mark claims as verified, pending, blocked, or out of scope; never describe planned Rust behavior as implemented.
+- Record external research with direct authoritative links and the date checked.
+- Keep the plan actionable and revise its checklist as work is completed.
+
+## Work Guidance
+
+
+## Verification
+
+
+## Child DOX Index
+
+None.

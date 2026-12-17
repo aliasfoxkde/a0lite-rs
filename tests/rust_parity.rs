@@ -1,0 +1,177 @@
+use std::process::{Command, Output};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+struct TempHome(std::path::PathBuf);
+
+impl Drop for TempHome {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn run_pair(args: &[&str]) -> Result<(Output, Output), Box<dyn std::error::Error>> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "a0lite-rust-parity-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    )));
+    std::fs::create_dir_all(&home.0)?;
+
+    let mut reference = Command::new("python3");
+    reference.arg("-B").arg(root.join("a0lite/__main__.py"));
+    reference.args(args).current_dir(&home.0);
+    let mut native = Command::new(env!("CARGO_BIN_EXE_caffeine"));
+    native.args(args).current_dir(&home.0);
+
+    reference
+        .env("HOME", &home.0)
+        .env("A0LITE_HOME", home.0.join(".a0lite"))
+        .env_remove("A0LITE_SESSION");
+    native
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
+        .env_remove("A0LITE_SESSION");
+
+    Ok((reference.output()?, native.output()?))
+}
+
+#[test]
+fn launch_validation_matches_python_stdout_stderr_and_exit_code()
+-> Result<(), Box<dyn std::error::Error>> {
+    for args in [
+        &["--config"][..],
+        &["--config=[]"],
+        &["--session=abc", "--isolated", "model"],
+        &["--session=abc", "--config={}", "model"],
+    ] {
+        let (reference, native) = run_pair(args)?;
+        assert_eq!(
+            native.status.code(),
+            reference.status.code(),
+            "args: {args:?}"
+        );
+        assert_eq!(native.stdout, reference.stdout, "args: {args:?}");
+        assert_eq!(native.stderr, reference.stderr, "args: {args:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn pipe_health_check_matches_python_stdout_stderr_and_exit_code()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (reference, native) = run_pair(&["--session=", "pipe", "--check"])?;
+    assert_eq!(native.status.code(), reference.status.code());
+    assert_eq!(native.stdout, reference.stdout);
+    assert_eq!(native.stderr, reference.stderr);
+    Ok(())
+}
+
+#[test]
+fn config_roots_match_python_precedence_and_project_trust() -> Result<(), Box<dyn std::error::Error>>
+{
+    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "a0lite-roots-parity-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    )));
+    let state_home = home.0.join(".a0lite");
+    let work = home.0.join("work");
+    let project = work.join("project with spaces");
+    let shared_project = project.join(".a0lite");
+    let shared_parent = work.join(".a0lite");
+    let personal_project = state_home.join("config/work/project with spaces/.a0lite");
+    let global = state_home.join("config/.a0lite");
+    for folder in [
+        &project,
+        &shared_project,
+        &shared_parent,
+        &personal_project,
+        &global,
+        &repository.join("a0lite"),
+    ] {
+        std::fs::create_dir_all(folder)?;
+    }
+    std::fs::write(
+        shared_project.join("config.json"),
+        r#"{"model":"project","params":{"temperature":0.2}}"#,
+    )?;
+    std::fs::write(
+        personal_project.join("config.json"),
+        r#"{"model":"personal","params":{"top_p":0.8}}"#,
+    )?;
+    std::fs::write(
+        shared_project.join(".env"),
+        "export API_KEY=\"project secret\"\n",
+    )?;
+    std::fs::write(personal_project.join(".env"), "API_KEY=personal-secret\n")?;
+    std::fs::write(project.join("AGENTS.md"), "")?;
+
+    let mut trust = serde_json::Map::new();
+    trust.insert(
+        project.to_string_lossy().into_owned(),
+        serde_json::Value::Bool(true),
+    );
+    trust.insert(
+        work.to_string_lossy().into_owned(),
+        serde_json::Value::Bool(true),
+    );
+    std::fs::write(
+        state_home.join("trust.json"),
+        serde_json::Value::Object(trust.clone()).to_string(),
+    )?;
+
+    let native_paths = caffeine_cli::paths::Paths::new(
+        home.0.clone(),
+        state_home.clone(),
+        repository.join("a0lite"),
+    );
+    let native_roots = native_paths.roots(&project, &trust, false)?;
+    let native_config = caffeine_cli::config::load(&native_roots)?;
+
+    let python_path = serde_json::to_string(&repository.join("a0lite").to_string_lossy())?;
+    let script = format!(
+        "import json,sys; sys.path.insert(0,{python_path}); from core import paths,config; config.update(); print(json.dumps({{'roots':[str(path) for path in paths.roots()],'settings':config.load(),'env':config.env()}}))"
+    );
+    let reference = Command::new("python3")
+        .args(["-B", "-c", &script])
+        .current_dir(&project)
+        .env("HOME", &home.0)
+        .env("A0LITE_HOME", &state_home)
+        .env_remove("A0LITE_SESSION")
+        .output()?;
+    assert!(
+        reference.status.success(),
+        "{}",
+        String::from_utf8_lossy(&reference.stderr)
+    );
+    let reference_result: serde_json::Value = serde_json::from_slice(&reference.stdout)?;
+    let reference_roots: Vec<String> = reference_result["roots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|path| path.as_str().unwrap().to_owned())
+        .collect();
+    let native_roots_text: Vec<String> = native_roots
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+
+    assert_eq!(native_roots_text, reference_roots);
+    assert_eq!(
+        serde_json::Value::Object(native_config.settings),
+        reference_result["settings"]
+    );
+    assert_eq!(
+        serde_json::to_value(native_config.environment)?,
+        reference_result["env"]
+    );
+    Ok(())
+}

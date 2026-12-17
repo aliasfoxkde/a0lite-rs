@@ -9,7 +9,7 @@ The kernel. It knows the config hierarchy, loads extensions and dispatches; it d
 | File | Owns |
 | --- | --- |
 | `extensions.py` | `extensible`, `before`, `after`, `wrap`, `Call`, `UNSET`, `package()` and `load(argv)` with its `configure(argv)` hook |
-| `__init__.py` | `VERSION`, the only place the version is written |
+| `__init__.py` | `VERSION`, the Python reference version; the Rust package version is in the root `Cargo.toml` during parity work |
 | `paths.py` | `ROOT` (the installation: the folder that holds `core/`), `HOME` (`~/.a0lite`, or the folder `A0LITE_HOME` names, read once at import: another instance, with its own state), `personal()`, `projects()`, `trust()`, `set_trust()`, `roots()`, `launcher()` and `COMMAND` |
 | `config.py` | `config.json`, `.env` and `prompts/` of all config roots: reading, merging, saving |
 | `plugins.py` | `Plugin`, `found()`, `enabled()`, `loaded`, `folders()`: the plugins of all config roots and which are on |

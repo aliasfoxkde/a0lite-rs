@@ -1,0 +1,18 @@
+[package]
+name = "caffeine-cli"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "AI-first local agent runtime and automation interface"
+
+[[bin]]
+name = "caffeine"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

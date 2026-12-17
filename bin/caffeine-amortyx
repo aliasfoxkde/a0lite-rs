@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+export CAFFEINE_HOME="${CAFFEINE_AMORTYX_HOME:-${HOME:?}/.caffeine-amortyx}"
+if [ "$#" -eq 1 ] && [ "$1" = "--version" ]; then
+    exec caffeine --version
+fi
+exec caffeine --config='{"provider":"amortyx","model":"amortyx-agent"}' "$@"

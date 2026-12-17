@@ -29,6 +29,7 @@ from .progress import WIDE, span
 from .tools import Result, shorten, tool
 
 TIMES = {  # seconds until control goes back: without any output, without new output, in total, quiet at a question
+    "start": (10, 10, 10, 2),
     "run": (30, 30, 240, 2),
     "wait": (120, 60, 600, 2),
 }
@@ -232,7 +233,12 @@ async def terminal(command: str = "", input: str = "", reset: bool = False, sess
 async def call(shell: Shell, command: str, input: str, reset: bool, background: bool = False) -> str | Result:
     """One call in a shell that no other call is using."""
     if not shell.started:
-        await follow(shell, "run")  # until its first prompt
+        startup = await follow(shell, "start")  # until its first prompt; independent of command deadlines
+        if shell.busy:  # the first prompt did not arrive; keep the command for a later call
+            if shell.exited() is not None:
+                return startup
+            message = f"{startup.text}\n[The shell is still starting; the requested command was not run. Retry it in this session.]"
+            return Result(message, None)
         shell.started = True
     shell.absorb()  # a command left running may have ended since
     if shell.busy and input:  # what runs is answered, whatever else the call names

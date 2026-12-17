@@ -1,88 +1,41 @@
-<p align="center">
-  <a href="https://youtu.be/ekjWZNXcfCk"><img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/.github/assets/banner.svg" alt="Watch the Agent Zero Lite launch video on YouTube" width="100%"></a>
-</p>
+# Caffeine-cli
 
-<p align="center">
-  <a href="https://agent-zero.ai"><img alt="Website" src="https://img.shields.io/badge/www-agent--zero.ai-0A192F?style=flat&amp;logo=googlechrome&amp;logoColor=white"></a>
-  &nbsp;
-  <a href="https://discord.gg/B8KZKNsPpj"><img alt="Discord" src="https://img.shields.io/badge/Discord-5865F2?style=flat&amp;logo=discord&amp;logoColor=white"></a>
-  &nbsp;
-  <a href="https://x.com/Agent0ai"><img alt="X" src="https://img.shields.io/badge/X-000000?style=flat&amp;logo=x&amp;logoColor=white"></a>
-  &nbsp;
-  <a href="https://www.youtube.com/@AgentZeroFW"><img alt="YouTube" src="https://img.shields.io/badge/YouTube-FF0000?style=flat&amp;logo=youtube&amp;logoColor=white"></a>
-  &nbsp;
-  <a href="https://github.com/sponsors/agent0ai"><img alt="GitHub Sponsors" src="https://img.shields.io/badge/Sponsors-FF69B4?style=flat&amp;logo=githubsponsors&amp;logoColor=white"></a>
-</p>
+Caffeine-cli is a Rust agent runtime in development. The retained Python A0 Lite source is its behavior reference, not the product runtime.
 
-# Agent Zero Lite - smaller than Pi, more extensible
+## Current release
 
-<img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/.github/assets/benchmark.webp" width="100%" alt="Peak RAM during a print quote task — A0 Lite 34 MiB, Pi 122 MiB, Claude Code 184 MiB, Codex CLI 372 MiB. A0 Lite has zero external dependencies, one tool and 552 system tokens including tools and skills. It averaged 40% fewer tokens than Pi on 100 completed pairs.">
+The [Linux x86_64 prerelease](https://github.com/aliasfoxkde/caffeine-cli/releases/latest) is an early prototype. It supports `caffeine --version`, launch-option validation, and `caffeine pipe --check`. Agent turns, model requests, terminal tools, persistence, API/MCP, and plugin execution are not implemented yet.
 
-Agent Zero’s extension system, plugins and code execution, rebuilt into the smallest possible terminal agent.
-
-- **One tool, the terminal.** More efficiency, freedom, power.
-- **Zero runtime dependencies.** A0 Lite runs on the Python standard library.
-- **Extensible all the way down.** Extensions can wrap or replace core functions and extend each other.
-- **Settings at every level.** Configure globally, per folder or per chat. The closest setting wins.
-- **Zero telemetry.** Your agent, not ours.
-
-Watch the launch <a href="https://youtu.be/ekjWZNXcfCk">YT video</a>.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/.github/assets/session.webp" alt="A0 Lite building a bakery website on desktop and checking system health on an iPhone" width="100%"><br>
-  <em>A0 Lite running in a desktop terminal and on an iPhone 17 via Pocket Distro. Fully functional, no jailbreak required.</em>
-</p>
-
-## Install
+Download `caffeine-linux-x86_64` and `SHA256SUMS` from the release, verify it, and place the executable on `PATH`:
 
 ```sh
-curl -LsSf https://a0lite.agent-zero.ai/install.sh | sh
+sha256sum --check SHA256SUMS
+install -m 0755 caffeine-linux-x86_64 ~/.local/bin/caffeine
+caffeine --version
+caffeine pipe --check
 ```
 
-Or with Python 3.12 or newer:
+The binary uses a separate `$HOME/.caffeine-cli` state directory. It does not replace `a0lite` or `a0`. `bin/caffeine-amortyx` selects an Amortyx config and isolated state home; it cannot send provider requests until that runtime is implemented.
+
+## Build and verify
 
 ```sh
-pip install a0lite
+cargo build --release --locked
+./target/release/caffeine --version
+uv run python -m unittest discover -t . tests
 ```
 
-Or clone the repository and run `install.sh`:
+Run Rust format, tests, Clippy, and release builds through the backend-fixed Harness profiles `cargo-fmt`, `cargo-test`, `cargo-clippy`, and `cargo-build-release`.
 
-```sh
-git clone https://github.com/agent0ai/a0lite.git
-cd a0lite
-./install.sh
-```
+## Measured smoke path
 
-On Windows, run the same commands inside WSL.
+On Linux x86_64, `pipe --check` matched Python output across 11 interleaved runs. Rust measured 1.493 ms median / 1.974 ms p95 and 472 KiB sampled RSS; Python measured 124.170 ms / 136.927 ms and 27,920 KiB. This is a process-start health check, not an agent-turn or task-quality result. See [full measurements](tests/benchmarks/REPORT.md).
 
-Then run `a0` or `a0lite`.
+## Project map
 
-## A0 Lite vs Pi
-
-| Metric | A0 Lite 0.10.0 | Pi 1.10.0 |
-|---|---:|---:|
-| External dependencies (direct / total) | **0 / 0** | 17 / 109 |
-| Default tools | **1** | 4 |
-| Extensibility | **187 extensible functions** | 41 event hooks |
-| System prompt tokens (tools and skills included) | **552** | 1,097 |
-| Tasks passed | **100/100** | **100/100** |
-| Mean tokens per completed task | **5,816** | 9,642 |
-| Peak RAM during task | **34 MiB** | 122 MiB |
-| Installed size including runtime | **142 MiB** | 262 MiB |
-| Source lines excluding tests | **4,582 Python** | 119,199 TypeScript |
-
-We compared 25 short and medium tasks across debugging, development, everyday work, OS administration and server management on four models — GPT-6.3 Astra, GPT-6.2 Sol, Kimi K3.1 Pro and DeepSeek V4.1 Flash 1017. We scored one completed run per agent, task and model. See the [full benchmark report](https://github.com/agent0ai/a0lite/blob/main/tests/benchmarks/REPORT.md) for the tasks, methods and reproduction steps.
-
----
-
-<p align="center">
-  Made by <a href="https://agent-zero.ai">Agent Zero</a>
-</p>
-<p align="center">
-  <a href="https://agent-zero.ai">Website</a> ·
-  <a href="https://github.com/agent0ai">GitHub</a> ·
-  <a href="https://discord.gg/B8KZKNsPpj">Discord</a> ·
-  <a href="https://x.com/Agent0ai">X</a> ·
-  <a href="https://www.youtube.com/@AgentZeroFW">YouTube</a> ·
-  <a href="https://github.com/sponsors/agent0ai">Sponsor</a>
-</p>
+- [Quality plan](docs/QUALITY_PLAN.md) — implementation status and parity gates.
+- [AI workflow](docs/AI_WORKFLOW.md) — repository workflow for agents.
+- [Architecture and stack adapters](src/STACK_ADAPTERS.md) — Amortyx, OpenCodifier, and `llm.asm`.
+- [Plugin safety contract](src/PLUGIN_CONTRACT.md) — extension trust and isolation.
+- [Upstream audit](docs/UPSTREAM_AUDIT.md) — fixes to translate from the original A0 Lite source.
+- [Wiki](https://github.com/aliasfoxkde/caffeine-cli/wiki) — usage and operations reference.

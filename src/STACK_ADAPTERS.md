@@ -1,0 +1,38 @@
+# Caffeine-cli Stack Adapter Design
+
+These are proposed adapter boundaries. The Rust prototype does not yet define or implement `ModelProvider`, `DecisionProvider`, or the shared agent runtime described below. The Rust crate should remain independent of Amortyx, OpenCodifier and `llm.asm`; use versioned local protocols so each project can evolve independently.
+
+Keep decision support and language generation as separate, optional interfaces when those runtime contracts are implemented.
+
+## OpenCodifier
+
+- Implement an optional `DecisionProvider` for OpenCodifier's typed `/v1/decide` API. It handles structured routing, classification, and bounded choice questions; it does not replace chat completions.
+- Check `/v1/healthz` and `/v1/capabilities` at startup or first use. Validate the negotiated schema/version before sending requests.
+- Accept only schema-valid responses. Preserve decision trace and metrics in structured logs, but do not expose hidden reasoning. `verify` and `abstain` return control to the normal model or user-confirmation path; they never trigger an irreversible action.
+- Keep deterministic local rules first when they are cheaper and equally reliable. Measure latency, cache hit rate, accept/verify/abstain rates, and task accuracy against the same fixtures before enabling a route by default.
+
+## Amortyx
+
+- Use the configured OpenAI-compatible chat-completions endpoint through the normal `ModelProvider` interface. Preserve the selected provider, model, headers, timeouts, streaming, and error behavior.
+- Do not hard-code machine addresses, tokens, or internal route names in the binary. Keep endpoints in config and secrets in the secret store.
+- Treat local availability and advertised models as runtime facts: probe health or models before reporting a route as ready. Fall back only according to the user's configured policy.
+- Treat Amortyx as an optional routing/optimization backend. The baseline Caffeine runtime must still work with a direct configured provider if Amortyx is absent.
+
+## `llm.asm`
+
+- Prefer its OpenAI-compatible local server as a `ModelProvider` backend instead of linking architecture-specific assembly or GPU code into Caffeine-cli.
+- Negotiate actual models and features at runtime. The current repository documents an x86-64 Linux engine and server adapter; do not assume it runs on ARM, Windows, mobile or WASM, and do not assume a model family is implemented because an OpenAI-compatible endpoint exists.
+- Keep this integration optional. The default startup path must not download model weights, start a GPU server, or block on an unavailable local endpoint.
+- Measure local time-to-first-token, decode throughput, quality, CPU/GPU memory and power separately from remote-provider latency. Verify the same prompts and sampling parameters before comparing.
+
+## OpenCodifier and routing policy
+
+- Use OpenCodifier only for bounded structured decisions such as provider/tool routing or classification; use chat-completions for language generation and tool planning.
+- A decision result must be schema-valid. `verify` and `abstain` go to a configured model or user/automation response path; they never authorize a side effect.
+- Route cheaply first: validated deterministic policy, then OpenCodifier when configured and healthy, then the configured model route. Keep fallbacks explicit, observable and configurable.
+- Cache only pure decisions with a complete key over schema, policy, input and plugin versions. Bound cache size and age; never reuse a decision across authorization contexts.
+- Record route, reason code, elapsed time, fallback and cache result. Do not log prompts, secrets or hidden reasoning by default.
+
+## Shared runtime
+
+Front ends depend on `ModelProvider` and `DecisionProvider` traits, not network clients. CLI, MCP, ACP, local GUI clients and a future authenticated remote frontend share one agent/request/event layer. A remote listener is off by default; enabling one requires authenticated transport and explicit session authorization.
