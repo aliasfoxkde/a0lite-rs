@@ -4,7 +4,10 @@ Audit baseline: 2026-12-17. Repository: `a0lite-rs`, branch `codex/rust-parity`.
 
 ## Current assessment
 
-- Python is the behavioral reference. Rust is a small comparison prototype: current command paths are version/help, launch validation, and pipe health; it is not yet an agent runtime.
+- Python is the behavioral reference. Rust is still a prototype: it supports `--version`, launch validation, and `pipe --check`; it is not yet an agent runtime and does not implement `/help`.
+- Rust currently has read-only plugin manifest parsing and trusted-root discovery. This is not plugin execution: no worker starts, no capability is granted, and the discovery module is not yet wired into main startup.
+- The Rust smoke benchmark is limited to `pipe --check`: 31 interleaved runs had identical stdout, stderr, and exit status. Median time was 185.422 ms in Python and 1.668 ms in the release binary; sampled RSS medians were 27,820 KiB and 468 KiB at a 5 ms interval. These are process-start numbers for a no-model health command, not end-to-end agent evidence.
+- The external CLI campaign is a separate baseline from the upstream A0 Lite report: its existing result ranks Python A0 Lite second, one point behind the leader, with about 2x lower end-to-end time and 15-20x fewer tokens than the comparison tools. Rust has not yet run a parity-level task campaign, so these results do not imply a Rust speedup.
 - Existing Python contract tests and Rust tests are present. Pull request CI now runs those suites; release automation remains separate and is limited to `main`.
 - Initial root guidance referenced nonexistent A0Lite-specific Harness profiles; it now names the available generic Rust profiles. GitForge’s local check reached a host admission block for Cargo commands, and its hosted pipeline listing returned 401. Aegis direct scan also requires managed admission. These are infrastructure gaps, not successful validations.
 - Rust parity tests currently cover launch argument handling and pipe health. Agent turns, model requests, cancellation, config hierarchy, plugin execution, persistence, ACP, and interactive terminal behavior do not have native end-to-end parity coverage because those runtime paths are not implemented.
@@ -13,7 +16,7 @@ Audit baseline: 2026-12-17. Repository: `a0lite-rs`, branch `codex/rust-parity`.
 - Python verification passed all 100 tests on Python 3.12 and 3.13; a full coverage run also passed all 100 tests on Python 3.13. Scoped coverage (`a0lite/*`) is 80.95% line (3,931/4,681) and 70.93% branch (1,003/1,414); generated temporary extension sources required `--ignore-errors` during report generation and were excluded from the scoped report.
 - CI was added for Python 3.12/3.13 and Rust stable format, test, Clippy, and rustdoc checks. `actionlint` passes. The pinned checkout and setup-uv SHAs were resolved from their upstream v6 tags on 2026-12-17. Release workflow action references are pinned and write permission is scoped to the release job.
 - README and Rust plugin/adapter documents now label inherited Python marketing and proposed Rust contracts so current capabilities are not overstated.
-- Managed `cargo-fmt` passed. Managed Rust test and Clippy jobs are queued behind a different process holding the host build lease. The GitForge CLI reports unauthenticated; the hosted pipeline list returned 401, so GitForge validation cannot complete from this machine state. GitForge local `check` also hit host command admission for Cargo. Aegis direct scanning is subject to managed admission, and no A0Lite-specific scan profile is currently registered.
+- Managed generic Harness profiles `cargo-test`, `cargo-clippy`, and `cargo-fmt` pass for this checkout: 15 Rust unit tests and 3 Python/Rust differential tests pass, including config-root, merged JSON and `.env` precedence. The full Python suite passes 100 tests under the current `uv` interpreter; the recorded Python 3.12/3.13 CI baselines also pass. A release build passes. The GitForge CLI reports unauthenticated; the hosted pipeline list returned 401, so GitForge validation cannot complete from this machine state. GitForge local `check` also hit host command admission for Cargo. Aegis direct scanning is subject to managed admission, and no A0Lite-specific scan profile is currently registered.
 - No prior Claude session transcript for this checkout was found in the local transcript search; Git history and current docs were used as the handoff baseline.
 - No release or deployment is appropriate during this audit: this is an explicit parity prototype, the current branch is not `main`, and the Rust runtime is incomplete.
 
@@ -37,9 +40,9 @@ Status: `[x]` complete, `[~]` active, `[ ]` pending, `[!]` blocked, `[-]` not ap
 - [x] Add an independent startup wait deadline and clear command-not-issued feedback.
 - [x] Add deterministic regression coverage and update the terminal contract.
 - [x] Run the complete Python suite repeatedly; both supported CI versions and the coverage run passed.
-- [ ] Review current Rust modules and manifests for correctness, parser boundaries, and error handling.
+- [x] Review current Rust modules and manifests for correctness, parser bounds, root precedence, capability requests, and error handling.
 - [x] Identify stale or ambiguous README, plugin-contract, and adapter claims; label implemented behavior separately from proposals.
-- [~] Run formatting, lint, and dependency hygiene checks; Cargo formatting and actionlint pass, while Clippy and dependency scans await managed build capacity.
+- [x] Run formatting and lint through the generic managed Harness profiles; dependency hygiene beyond the locked release build remains pending.
 
 ### Phase 2 — Make verification reproducible locally and in CI
 
@@ -54,7 +57,7 @@ Status: `[x]` complete, `[~]` active, `[ ]` pending, `[!]` blocked, `[-]` not ap
 ### Phase 3 — Measure and ratchet coverage
 
 - [x] Establish Python line and branch coverage baselines: 80.95%/70.93%, scoped to `a0lite/*`.
-- [ ] Establish Rust coverage with an available managed instrumentation profile after the queued Rust tests finish.
+- [ ] Establish Rust coverage with an available managed instrumentation profile; the current Harness test, Clippy, and format profiles pass but do not report coverage.
 - [ ] Build a behavior-to-test matrix for Python reference contracts and supported Rust parity slices.
 - [ ] Add tests for high-risk untested error paths and state transitions before setting per-module thresholds.
 - [ ] Set a 99% goal only for meaningful executable production code where the measurement is stable; do not pad coverage with trivial tests or claim docs coverage as a code metric.
@@ -63,12 +66,49 @@ Status: `[x]` complete, `[~]` active, `[ ]` pending, `[!]` blocked, `[-]` not ap
 
 ### Phase 4 — Rust parity and end-to-end confidence
 
-- [ ] Agree on the smallest parity slice and its observable Python contract before implementation.
-- [ ] Add differential fixtures comparing stdout, stderr, exit status, filesystem effects, and failure behavior under isolated HOME/A0LITE_HOME.
-- [ ] Implement in order: launch/config, command dispatch, model request loop, terminal tool lifecycle, chat persistence, sessions/transports, then declarative plugin worker boundary.
-- [ ] For every slice, add unit, differential, and process-level end-to-end tests, including interruption, restart, malformed input, and resource cleanup.
-- [ ] Measure startup latency, peak RSS, binary size, and runtime linkage against the documented baseline; preserve reproducible benchmark commands and environment details.
-- [ ] Keep Rust marked prototype until every supported path has a passing differential suite and operational docs.
+- [x] Establish the first parity seam: launch argument validation and `pipe --check`, including exact output and exit status under isolated homes.
+- [x] Add bounded, read-only plugin manifest parsing and nearest-root discovery tests. Keep this separate from executing plugins.
+- [x] Capture a reproducible microbenchmark for the pipe health command. It is not a performance claim for agent turns.
+- [~] Port the config and path layer. Implemented so far: injected root ordering, trust filtering, personal-root mapping, nested JSON merge, `.env` precedence, and `$NAME` resolution. The roots/config/environment differential fixture passes against Python. Still required: environment joining with process precedence, launch-only config layering, isolated-chat settings, config writes/forget semantics, and error/mode parity. Use `a0lite/core/AGENTS.md`, `a0lite/core/paths.py`, and `a0lite/core/config.py` as the source contract.
+- [ ] Port boot and command dispatch: load the enabled feature set once, preserve command names/aliases/options and exit behavior, and match `/help` and unknown-command output. Keep command implementations out of the kernel.
+- [ ] Port one OpenAI-compatible chat-completions provider and a single agent turn behind transport-independent `ModelProvider`, `DecisionProvider`, and event interfaces. Preserve the existing prompt byte-for-byte for the first parity run.
+- [ ] Port the persistent terminal lifecycle: startup marker, command boundaries, streaming output, timeouts, interruption, cleanup, and bounded structured operational logs. Keep protocol stdout separate from diagnostics.
+- [ ] Port chat history and lifecycle: message shape and `_extras`, atomic persistence, resume/clear/new, isolated settings, and restart behavior.
+- [ ] Port session routing, the existing JSONL pipe contract, and ACP as adapters over the same request/event interface. Test one-chat-per-process, cancellation, restart, malformed frames, output limits, and socket cleanup.
+- [ ] Finish native plugins after the runtime seam exists: declarative config/format rules first; then a versioned JSONL worker protocol, immutable source/tree identity, separate capability grants, resource limits, and an enforceable OS sandbox. Refuse code plugins when the platform cannot enforce isolation.
+- [ ] Add a static Python-plugin converter that never imports or runs source. Emit a conversion report for every unsupported hook; allow a temporary Python sidecar only behind an explicit trust decision and the same sandbox.
+- [ ] Keep CLI and ACP as the first frontends. Design a local GUI and any remote endpoint only on the stable request/event interface; remote access stays disabled until authenticated transport, session authorization, and capability checks pass.
+- [ ] Add unit and differential tests per slice for stdout, stderr, exit status, provider requests, filesystem state, errors, interruption, restart, malformed input, and resource cleanup. Run the Python oracle and Rust candidate from isolated HOME/A0LITE_HOME.
+- [ ] Before porting each hot path, measure Python startup, session-ready time, first model request, tool round trip, persistence, and end-to-end time. Use a stub backend for orchestration attribution, then the same live backend for user-visible latency.
+- [ ] Add Rust to the shared CLI task campaign only after it passes the same task contract. Reuse its tasks, graders, meter, model, limits, and isolated workspaces. Pair and alternate Python/Rust runs; report first-ready, p50/p95 latency, requests, tokens, tool calls, score, and peak RSS. Keep solo latency separate from concurrent throughput.
+- [ ] Test prompt shortening only after full task parity. Change one prompt rule at a time, compare token count and task success on the same fixtures/models, inspect transcripts for changed decisions, and reject any reduction that changes safety or task quality.
+- [ ] Evaluate OpenCodifier as an optional structured `DecisionProvider`: schema negotiation, validation, latency, accuracy, cache hits, `verify`, and `abstain` all need fixture coverage. Evaluate Amortyx through the ordinary configured chat-completions provider, with health checks and the configured fallback policy.
+- [ ] Decide whether to continue optimizing from measured end-to-end attribution. Target at least 20% lower median end-to-end time or 2× faster interactive readiness while preserving task success, tokens, reliability, and tool behavior. If orchestration is a small share of task time, optimize the measured bottleneck first.
+- [ ] Keep Rust labeled prototype until every supported path has passing differential coverage, operational docs, and a successful shared CLI campaign.
+
+#### Slice contracts and completion gates
+
+| Slice | Python contract to port | Rust deliverable | Parity gate |
+|---|---|---|---|
+| Config and trust | `core.paths`, `core.config`, `extensions.session.launch`, config-root rules in root `AGENTS.md` | Injected `Paths` and immutable per-process `Settings`; no hidden reads from the caller's home | Compare roots, merged JSON, `.env`, variable expansion, trust filtering, launch overrides and isolated settings. Verify file contents and permissions after writes. |
+| Boot and commands | `core.extensions.load`, `core.commands`, `core.kernel.run`, command registrations in extensions/plugins | One startup loader, command registry, aliases/options, and one dispatcher | Compare command inventory, help text, unknown-command diagnostics, stdout/stderr, exit code, plugin enablement and failure handling. |
+| Agent and model | `extensions.agent`, `extensions.llm`, prompt files, provider plugin contracts | Transport-independent turn state, provider traits, streaming events, cancellation and bounded history | Against a local HTTP stub compare request JSON/headers, event order, tool-call decoding, usage counts, retry/error behavior and final transcript. Then compare identical real-provider tasks. |
+| Terminal tools and logs | `extensions.tools`, `extensions.terminal`, `extensions.background`, `extensions.progress` | Persistent shell adapter, bounded tool results, structured event sink and human/JSONL renderers | Compare shell reuse, first-prompt readiness, command markers, stdout/stderr capture, timeout/interrupt, cleanup and output limits. Assert secrets and hidden reasoning never enter logs. |
+| Chat state | `extensions.chat`, `extensions.compact`, `extensions.title`, JSONL record contracts | Atomic chat store, resume/new/clear, compaction and isolated config snapshots | Compare serialized messages, metadata, timestamps, errors and filesystem effects over create/write/restart/resume/clear cycles. |
+| Sessions and transports | `extensions.session`, bundled `pipe` and `acp` plugins | Private session socket plus JSONL pipe and ACP adapters over the shared turn interface | Compare protocol frames, stdout purity, cancellation, one-chat-per-process, reconnect/restart, malformed frames, size limits and socket cleanup. |
+| Native plugins | `core.plugins`, plugin manifests, `extensions.plugins`, Python extension hooks | Declarative config/format rules and isolated versioned JSONL workers; static conversion report for legacy Python | Test closest-root replacement, immutable revision/hash approvals, separate capability grants, sandbox refusal, worker time/memory/message limits, crash handling and conversion coverage. No plugin code runs in-process. |
+| Frontends and stack adapters | CLI/ACP behavior; OpenCodifier and Amortyx contracts in `src/STACK_ADAPTERS.md` | CLI/ACP first, optional local GUI later; typed `DecisionProvider` and normal `ModelProvider` adapters | Verify request authorization and session isolation. OpenCodifier must validate schemas and preserve `verify`/`abstain`; Amortyx must use configured credentials, health state and fallback. Remote access remains disabled until authenticated. |
+
+Every slice closes only when its Python source contract is listed, the Python oracle and Rust candidate use the same isolated fixture, unit and process-level tests pass through the shared Harness, and the owning `AGENTS.md` is current. Keep the Python command runnable through the parity period. Promote a command to supported only after its success and failure cases pass; remove the Python reference only after the whole supported matrix and task campaign pass.
+
+#### Immediate next work package
+
+1. Finish the config layer: immutable startup snapshot, process-environment precedence, launch-only `--config`, isolated-chat layer selection, save/forget, and atomic config/secret writes with matching permissions.
+2. Extend the Python/Rust differential matrix to cover malformed JSON, missing files, empty and quoted `.env` values, invalid NUL bytes, inherited environment variables, precedence, and exact persisted file bytes/modes. Keep fixtures under temporary homes.
+3. Add symlink, missing-root, root `/`, relative `A0LITE_HOME`, and path-with-spaces cases to the path matrix; verify the platform-specific trust behavior explicitly.
+4. Run `cargo-fmt`, `cargo-test`, and `cargo-clippy` through backend-fixed Harness and the full Python suite; record job IDs and outputs before command-dispatch work.
+5. Build a command inventory by importing the Python reference in an isolated process, capturing every name, alias, description, option, and one-shot exit/output contract. Port the registry before command bodies.
+6. Implement `/help`, aliases, unknown-command behavior, and normalization first; differential-test shell and session spellings, then port commands by dependency order and add each to the matrix.
 
 ### Phase 5 — Documentation, accessibility, and release readiness
 

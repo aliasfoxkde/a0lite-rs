@@ -8,6 +8,8 @@ Native implementation of A0 Lite, developed alongside the Python reference.
 
 - `lib.rs` exposes Rust runtime modules.
 - `cli.rs` owns launch argument parsing, session target selection and launch configuration.
+- `config.rs` owns nested JSON merge, bounded `.env` syntax parsing and variable resolution.
+- `paths.rs` owns config-root resolution, project trust filtering and personal-root mapping.
 - `plugins.rs` owns read-only plugin discovery, bounded manifest parsing, capability validation, and unknown-field preservation.
 - `main.rs` owns the native binary entry point and currently migrated one-shot commands.
 - `Cargo.toml` owns Rust dependencies and release profile.
