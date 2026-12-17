@@ -38,14 +38,15 @@ jobs:
       - name: Package and checksum
         run: |
           install -D -m 0755 target/release/caffeine dist/caffeine-linux-x86_64
-          (cd dist && sha256sum caffeine-linux-x86_64 > SHA256SUMS)
+          install -D -m 0755 bin/caffeine-amortyx dist/caffeine-amortyx
+          (cd dist && sha256sum caffeine-linux-x86_64 caffeine-amortyx > SHA256SUMS)
       - name: Publish prototype prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="Linux x86_64 prototype binary for local testing. This build supports --version, launch-option validation, and pipe --check; agent turns, provider calls, terminal tools, APIs, and plugins are still in development. See the repository README for current scope."
+          notes="Linux x86_64 prototype binary and Amortyx config wrapper for local testing. The binary supports --version, launch-option validation, and pipe --check; agent turns, provider calls, terminal tools, APIs, and plugins are still in development. See the repository README for current scope."
           gh release create "$GITHUB_REF_NAME" \
-            dist/caffeine-linux-x86_64 dist/SHA256SUMS \
+            dist/caffeine-linux-x86_64 dist/caffeine-amortyx dist/SHA256SUMS \
             --title "$GITHUB_REF_NAME" \
             --prerelease \
             --notes "$notes"
