@@ -8,6 +8,8 @@ Each plugin has a versioned `plugin.json` with an immutable source revision, con
 
 The Rust parser accepts legacy A0 Lite metadata while native loading is phased in. Manifests are limited to 1 MiB, 64 requested capabilities, and 256 formatting rules or commands. Version 1 manifests validate the plugin name and version; unknown capabilities fail closed. Unknown metadata is retained under `_extras` for migration and round trips.
 
+Native discovery takes already trusted config roots in closest-first order. It reads direct `plugins/<author>/<repo>/plugin.json` files as data, rejects symlinked plugin folders and manifests, and chooses the closest folder even when its manifest is invalid. A boolean config switch overrides the manifest's `disabled` flag. Discovery never grants capabilities or runs plugin code.
+
 ## Execution
 
 - Declarative plugins run inside the host's reviewed rule engine.

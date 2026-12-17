@@ -1,4 +1,8 @@
 use serde_json::{Map, Value};
+use std::collections::HashSet;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 const MAX_MANIFEST_BYTES: usize = 1_048_576;
 const MAX_RULES: usize = 256;
@@ -29,6 +33,164 @@ pub struct PluginManifest {
     pub formatting: Vec<Value>,
     pub commands: Vec<Value>,
     pub extras: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PluginRecord {
+    pub path: PathBuf,
+    pub manifest: PluginManifest,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Discovery {
+    pub plugins: Vec<PluginRecord>,
+    pub issues: Vec<String>,
+}
+
+pub fn discover(roots: &[PathBuf], switches: Option<&Map<String, Value>>) -> Discovery {
+    let mut result = Discovery::default();
+    let mut seen = HashSet::new();
+
+    for root in roots {
+        let folder = root.join("plugins");
+        if !is_directory(&folder) {
+            continue;
+        }
+        for author in entries(&folder, &mut result.issues) {
+            if !is_directory(&author) {
+                continue;
+            }
+            for repo in entries(&author, &mut result.issues) {
+                if !is_directory(&repo) {
+                    continue;
+                }
+                let Some(name) = plugin_name(&author, &repo) else {
+                    result
+                        .issues
+                        .push(format!("invalid plugin path: {}", repo.display()));
+                    continue;
+                };
+                if !seen.insert(name.clone()) {
+                    continue;
+                }
+                let manifest_path = repo.join("plugin.json");
+                if !is_regular_file(&manifest_path) {
+                    result.issues.push(format!(
+                        "plugin manifest is missing or unsafe: {}",
+                        manifest_path.display()
+                    ));
+                    continue;
+                }
+                let input = match read_manifest(&manifest_path) {
+                    Ok(input) => input,
+                    Err(error) => {
+                        result.issues.push(format!(
+                            "cannot read plugin manifest {}: {error}",
+                            manifest_path.display()
+                        ));
+                        continue;
+                    }
+                };
+                let manifest = match PluginManifest::parse(&input) {
+                    Ok(manifest) if manifest.name == name => manifest,
+                    Ok(manifest) => {
+                        result.issues.push(format!(
+                            "plugin path {name} disagrees with manifest name {}",
+                            manifest.name
+                        ));
+                        continue;
+                    }
+                    Err(error) => {
+                        result.issues.push(format!(
+                            "invalid plugin manifest {}: {error}",
+                            manifest_path.display()
+                        ));
+                        continue;
+                    }
+                };
+                let enabled = match switches.and_then(|values| values.get(&name)) {
+                    Some(Value::Bool(enabled)) => *enabled,
+                    Some(_) => {
+                        result
+                            .issues
+                            .push(format!("plugin switch {name} must be a boolean"));
+                        false
+                    }
+                    None => !manifest.disabled,
+                };
+                result.plugins.push(PluginRecord {
+                    path: repo,
+                    manifest,
+                    enabled,
+                });
+            }
+        }
+    }
+
+    result
+}
+
+fn entries(folder: &Path, issues: &mut Vec<String>) -> Vec<PathBuf> {
+    let mut paths = match fs::read_dir(folder) {
+        Ok(entries) => entries
+            .filter_map(|entry| match entry {
+                Ok(entry) => Some(entry.path()),
+                Err(error) => {
+                    issues.push(format!(
+                        "cannot read plugin directory {}: {error}",
+                        folder.display()
+                    ));
+                    None
+                }
+            })
+            .collect::<Vec<_>>(),
+        Err(error) => {
+            issues.push(format!(
+                "cannot read plugin directory {}: {error}",
+                folder.display()
+            ));
+            return Vec::new();
+        }
+    };
+    paths.sort();
+    paths
+}
+
+fn is_directory(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_dir())
+}
+
+fn is_regular_file(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file())
+}
+
+fn read_manifest(path: &Path) -> Result<String, String> {
+    let file = fs::File::open(path).map_err(|error| error.to_string())?;
+    if file.metadata().map_err(|error| error.to_string())?.len() > MAX_MANIFEST_BYTES as u64 {
+        return Err(format!(
+            "plugin manifest exceeds {MAX_MANIFEST_BYTES} bytes"
+        ));
+    }
+    let mut input = String::new();
+    file.take(MAX_MANIFEST_BYTES as u64 + 1)
+        .read_to_string(&mut input)
+        .map_err(|error| error.to_string())?;
+    if input.len() > MAX_MANIFEST_BYTES {
+        return Err(format!(
+            "plugin manifest exceeds {MAX_MANIFEST_BYTES} bytes"
+        ));
+    }
+    Ok(input)
+}
+
+fn plugin_name(author: &Path, repo: &Path) -> Option<String> {
+    let name = format!(
+        "{}/{}",
+        author.file_name()?.to_str()?,
+        repo.file_name()?.to_str()?
+    );
+    validate_name(&name).ok().map(|()| name)
 }
 
 impl PluginManifest {
@@ -211,6 +373,35 @@ fn validate_version(version: &str) -> Result<(), String> {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct TempDirectory(PathBuf);
+
+    impl TempDirectory {
+        fn new() -> std::io::Result<Self> {
+            let stamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            let path = std::env::temp_dir()
+                .join(format!("a0lite-plugin-test-{}-{stamp}", std::process::id()));
+            fs::create_dir_all(&path)?;
+            Ok(Self(path))
+        }
+    }
+
+    impl Drop for TempDirectory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn write_plugin(root: &Path, name: &str, manifest: &str) -> std::io::Result<PathBuf> {
+        let path = root.join("plugins").join(name);
+        fs::create_dir_all(&path)?;
+        fs::write(path.join("plugin.json"), manifest)?;
+        Ok(path)
+    }
 
     #[test]
     fn reads_existing_python_plugin_manifests_and_preserves_unknown_fields() {
@@ -270,5 +461,49 @@ mod tests {
             format!("plugin manifest capabilities exceed {MAX_CAPABILITIES} entries")
         );
         assert!(PluginManifest::parse(&" ".repeat(MAX_MANIFEST_BYTES + 1)).is_err());
+    }
+
+    #[test]
+    fn discovery_uses_nearest_root_and_separate_enablement_switches() -> std::io::Result<()> {
+        let temp = TempDirectory::new()?;
+        let closest = temp.0.join("closest");
+        let further = temp.0.join("further");
+        let closest_plugin = write_plugin(
+            &closest,
+            "team/tool",
+            r#"{"name":"team/tool","version":"2.0.0","disabled":true}"#,
+        )?;
+        write_plugin(
+            &further,
+            "team/tool",
+            r#"{"name":"team/tool","version":"1.0.0"}"#,
+        )?;
+        let mut switches = Map::new();
+        switches.insert("team/tool".to_owned(), Value::Bool(true));
+        let found = discover(&[closest, further], Some(&switches));
+
+        assert!(found.issues.is_empty());
+        assert_eq!(found.plugins.len(), 1);
+        assert_eq!(found.plugins[0].path, closest_plugin);
+        assert_eq!(found.plugins[0].manifest.version.as_deref(), Some("2.0.0"));
+        assert!(found.plugins[0].enabled);
+        Ok(())
+    }
+
+    #[test]
+    fn discovery_rejects_oversized_manifests_without_loading_them() -> std::io::Result<()> {
+        let temp = TempDirectory::new()?;
+        let root = temp.0.join("root");
+        let oversized = format!(
+            "{{\"name\":\"team/tool\",\"version\":\"1.0.0\",\"padding\":\"{}\"}}",
+            "x".repeat(MAX_MANIFEST_BYTES)
+        );
+        write_plugin(&root, "team/tool", &oversized)?;
+
+        let found = discover(&[root], None);
+        assert!(found.plugins.is_empty());
+        assert_eq!(found.issues.len(), 1);
+        assert!(found.issues[0].contains("plugin manifest exceeds"));
+        Ok(())
     }
 }
