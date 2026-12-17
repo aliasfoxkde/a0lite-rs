@@ -1,0 +1,98 @@
+struct CommandInfo {
+    name: &'static str,
+    arguments: &'static [&'static str],
+    summary: &'static str,
+    status: &'static str,
+}
+
+const COMMANDS: &[CommandInfo] = &[
+    CommandInfo {
+        name: "help",
+        arguments: &["--json"],
+        summary: "Show the supported command surface.",
+        status: "implemented",
+    },
+    CommandInfo {
+        name: "pipe",
+        arguments: &["--check"],
+        summary: "Report the pipe protocol version without starting a session.",
+        status: "implemented",
+    },
+];
+
+struct OptionInfo {
+    name: &'static str,
+    behavior: &'static str,
+}
+
+const LAUNCH_OPTIONS: &[OptionInfo] = &[
+    OptionInfo {
+        name: "--version",
+        behavior: "Print the executable version.",
+    },
+    OptionInfo {
+        name: "--config=<json-object>",
+        behavior: "Load process-local config overrides; no current command consumes settings.",
+    },
+    OptionInfo {
+        name: "--isolated",
+        behavior: "Parsed only; isolated chat settings are not implemented.",
+    },
+    OptionInfo {
+        name: "--session=<id>",
+        behavior: "Parsed only; session forwarding is not implemented.",
+    },
+];
+
+pub fn render(json: bool) -> Result<String, serde_json::Error> {
+    if json {
+        let commands = COMMANDS
+            .iter()
+            .map(|command| {
+                serde_json::json!({
+                    "name": command.name,
+                    "arguments": command.arguments,
+                    "summary": command.summary,
+                    "status": command.status,
+                })
+            })
+            .collect::<Vec<_>>();
+        let launch_options = LAUNCH_OPTIONS
+            .iter()
+            .map(|option| {
+                serde_json::json!({
+                    "name": option.name,
+                    "behavior": option.behavior,
+                })
+            })
+            .collect::<Vec<_>>();
+        return serde_json::to_string(&serde_json::json!({
+            "name": "caffeine",
+            "version": env!("CARGO_PKG_VERSION"),
+            "status": "prototype",
+            "commands": commands,
+            "launch_options": launch_options,
+        }));
+    }
+
+    let mut lines = vec![
+        format!("caffeine {} (prototype)", env!("CARGO_PKG_VERSION")),
+        "Commands:".to_owned(),
+    ];
+    for command in COMMANDS {
+        let arguments = if command.arguments.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", command.arguments.join(" "))
+        };
+        lines.push(format!(
+            "  {}{arguments}  {}",
+            command.name, command.summary
+        ));
+    }
+    lines.push("Launch options:".to_owned());
+    for option in LAUNCH_OPTIONS {
+        lines.push(format!("  {}  {}", option.name, option.behavior));
+    }
+    Ok(lines.join("\n"))
+}
