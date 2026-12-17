@@ -222,6 +222,7 @@ env -u A0LITE_SESSION A0LITE_HOME=$PWD/tmp/home uv run python -m a0lite [command
 | [a0lite/extensions/AGENTS.md](a0lite/extensions/AGENTS.md) | Bundled extensions and the rules for writing any extension |
 | [a0lite/plugins/AGENTS.md](a0lite/plugins/AGENTS.md) | Plugin layout and rules, and the bundled plugins |
 | [tests/AGENTS.md](tests/AGENTS.md) | Contract tests and benchmarks |
+| [docs/AGENTS.md](docs/AGENTS.md) | Quality plan and audit records |
 | [src/AGENTS.md](src/AGENTS.md) | Rust runtime modules, dependency policy, and parity workflow |
 | [.a0lite/AGENTS.md](.a0lite/AGENTS.md) | Repo-backed A0 Lite provider settings and the amortyx launcher |
 

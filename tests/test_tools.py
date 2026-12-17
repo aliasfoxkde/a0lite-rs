@@ -264,7 +264,9 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(answered.call_args.args[0], "[system] Background session 7 has finished\nbye")
                 self.assertIn("[system] Background session 7 has finished", wrote.call_args.args[0])  # between turns the first line says why the agent goes on
             with mock.patch.dict(self.terminal.TIMES, run=(0.3, 1, 2, 1), wait=(1, 1, 0.1, 1)):
-                await run(command="sleep 5", session=9)
+                started = await run(command="sleep 5", session=9)
+                if "requested command was not run" in started[0]:
+                    await run(command="sleep 5", session=9)
                 self.assertIn("Still running after 0.1s. Same session", (await run(session=9))[0])
                 self.assertIn("background=true to notify on completion, reset=true to kill session", (await run(command="sleep 1.5; echo moved\necho more", session=8))[0])
             self.assertEqual(await run(session=8, background=True), ("[Running in the background. A message comes when it ends.]", None))  # one that runs is moved
@@ -273,6 +275,7 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(self.terminal.listing()[1].endswith(" sleep 1…"))
                 head, row, _ = self.terminal.listing(True)  # for the screen: in colors, cut by whoever lays it out
                 self.assertEqual((head, row[:6], row[21:]), ("<highlight!>#   BG  Time      Command", "<1>8  ", "<blue>sleep <muted>1.5<muted>; <blue>echo <muted>moved <muted>echo <muted>more" + self.terminal.ui.CUT))
+
             import extensions.compact as compact
 
             told = compact.summary("was done")  # a compaction: the model is told what still runs
@@ -289,6 +292,32 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(wrote.call_args.args[0], "No running terminals")
             await asyncio.sleep(0.2)
             self.assertTrue((self.home / "hung").exists())  # what ran in a session that ended was told to hang up
+
+    async def test_terminal_retries_startup_after_initial_prompt_wait_times_out(self):
+        shell = mock.Mock()
+        shell.started = False
+        shell.busy = True
+        shell.turn = asyncio.Lock()
+        shell.absorb.return_value = False
+        shell.exited.return_value = None
+        startup = self.tools.Result("[No output for 0.1s. startup pending]", None)
+        command_result = self.tools.Result("ready", True)
+        with mock.patch.object(self.terminal, "Shell", return_value=shell), mock.patch.object(
+            self.terminal, "follow", new=mock.AsyncMock(side_effect=[startup, startup, command_result])
+        ):
+            first = await self.terminal.terminal(command="echo ready", session=42)
+            self.assertEqual(first.text.splitlines()[0], startup.text)
+            self.assertIn("requested command was not run", first.text)
+            self.assertFalse(shell.started)
+            shell.script.write_text.assert_not_called()
+            shell.send.assert_not_called()
+
+            shell.busy = False  # the next startup wait sees Bash's first prompt
+            second = await self.terminal.terminal(command="echo ready", session=42)
+            self.assertEqual(second, command_result)
+            self.assertTrue(shell.started)
+            shell.script.write_text.assert_called_once_with("echo ready\n", encoding="utf-8")
+            shell.send.assert_called_once()
 
     async def test_messages_entered_during_an_answer_wait_or_queue_and_move_by_key(self):
         import extensions.input as box
