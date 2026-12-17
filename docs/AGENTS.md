@@ -6,7 +6,12 @@ Own the repository quality plan, audit records, and project guidance that does n
 
 ## Ownership
 
+- `README.md` maps project documents.
+- `PROJECT_STRUCTURE.md` maps source and runtime boundaries.
+- `CONVENTIONS.md` owns naming, dependency, benchmark and parity practices.
+- `AI_WORKFLOW.md` owns the repeatable agent change and verification sequence.
 - `QUALITY_PLAN.md` tracks audit findings, quality targets, work status, and phase acceptance gates.
+- `UPSTREAM_AUDIT.md` records reviewed changes from the original A0 Lite source and their Rust port/defer decisions.
 
 ## Local Contracts
 

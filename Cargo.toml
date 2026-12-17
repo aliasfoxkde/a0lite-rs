@@ -1,12 +1,12 @@
 [package]
-name = "a0lite-rs"
-version = "0.13.0"
+name = "caffeine-cli"
+version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Native A0 Lite runtime"
+description = "AI-first local agent runtime and automation interface"
 
 [[bin]]
-name = "a0lite-rs"
+name = "caffeine-cli"
 path = "src/main.rs"
 
 [dependencies]

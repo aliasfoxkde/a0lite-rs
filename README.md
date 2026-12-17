@@ -1,90 +1,54 @@
-<p align="center">
-  <a href="https://youtu.be/ekjWZNXcfCk"><img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/.github/assets/banner.svg" alt="Watch the Agent Zero Lite launch video on YouTube" width="100%"></a>
-</p>
+# Caffeine-cli
 
-<p align="center">
-  <a href="https://agent-zero.ai"><img alt="Website" src="https://img.shields.io/badge/www-agent--zero.ai-0A192F?style=flat&amp;logo=googlechrome&amp;logoColor=white"></a>
-  &nbsp;
-  <a href="https://discord.gg/B8KZKNsPpj"><img alt="Discord" src="https://img.shields.io/badge/Discord-5865F2?style=flat&amp;logo=discord&amp;logoColor=white"></a>
-  &nbsp;
-  <a href="https://x.com/Agent0ai"><img alt="X" src="https://img.shields.io/badge/X-000000?style=flat&amp;logo=x&amp;logoColor=white"></a>
-  &nbsp;
-  <a href="https://www.youtube.com/@AgentZeroFW"><img alt="YouTube" src="https://img.shields.io/badge/YouTube-FF0000?style=flat&amp;logo=youtube&amp;logoColor=white"></a>
-  &nbsp;
-  <a href="https://github.com/sponsors/agent0ai"><img alt="GitHub Sponsors" src="https://img.shields.io/badge/Sponsors-FF69B4?style=flat&amp;logo=githubsponsors&amp;logoColor=white"></a>
-</p>
+Caffeine-cli is an AI-first, local agent runtime under active Rust development. It is designed for compact machine control, reliable tool execution, dynamic policy routing, and deployment as a standalone binary. CLI, API, MCP, ACP and GUI clients will share one runtime and authorization path.
 
-# Agent Zero Lite - smaller than Pi, more extensible
+The Python A0 Lite source remains in this repository only as a behavioral reference during the rewrite. Caffeine-cli is a separate project and is not an official A0 Lite release.
 
-> **Rust port status:** this checkout is an in-progress comparison prototype, not a complete agent runtime. The current `a0lite-rs` binary supports version reporting, launch-option validation, and the local `pipe --check` health command; agent turns, model calls, terminal tools, persisted chats, ACP, and plugin execution remain in the Python reference. The benchmark table and launch material below describe the Python A0 Lite project, not Rust parity. See [the quality plan](docs/QUALITY_PLAN.md) for implementation status and parity gates.
+> **Current status:** prototype. The Rust executable supports version output, launch-option validation and `pipe --check`. The Rust library also contains config-root/config merge and read-only plugin-manifest primitives, which are not wired into startup. Provider requests, agent turns, terminal execution, chat persistence, general command dispatch, API/MCP servers, script plugins and release binaries are not implemented yet.
 
-<img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/.github/assets/benchmark.webp" width="100%" alt="Peak RAM during a print quote task — A0 Lite 34 MiB, Pi 122 MiB, Claude Code 184 MiB, Codex CLI 372 MiB. A0 Lite has zero external dependencies, one tool and 552 system tokens including tools and skills. It averaged 40% fewer tokens than Pi on 100 completed pairs.">
+## Build and check
 
-Agent Zero’s extension system, plugins and code execution, rebuilt into the smallest possible terminal agent.
-
-- **One tool, the terminal.** More efficiency, freedom, power.
-- **Zero runtime dependencies.** A0 Lite runs on the Python standard library.
-- **Extensible all the way down.** Extensions can wrap or replace core functions and extend each other.
-- **Settings at every level.** Configure globally, per folder or per chat. The closest setting wins.
-- **Zero telemetry.** Your agent, not ours.
-
-Watch the launch <a href="https://youtu.be/ekjWZNXcfCk">YT video</a>.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/.github/assets/session.webp" alt="A0 Lite building a bakery website on desktop and checking system health on an iPhone" width="100%"><br>
-  <em>A0 Lite running in a desktop terminal and on an iPhone 17 via Pocket Distro. Fully functional, no jailbreak required.</em>
-</p>
-
-## Install
+Install stable Rust and Cargo, then:
 
 ```sh
-curl -LsSf https://a0lite.agent-zero.ai/install.sh | sh
+cargo build --release --locked
+./target/release/caffeine-cli --version
+./target/release/caffeine-cli pipe --check
 ```
 
-Or with Python 3.12 or newer:
+Run the Python reference suite and Rust Harness checks:
 
 ```sh
-pip install a0lite
+uv run python -m unittest discover -t . tests
 ```
 
-Or clone the repository and run `install.sh`:
+Rust format, tests and Clippy run through the managed backend-fixed Harness profiles `cargo-fmt`, `cargo-test` and `cargo-clippy`. See [AGENTS.md](AGENTS.md) for isolated development and verification instructions.
 
-```sh
-git clone https://github.com/agent0ai/a0lite.git
-cd a0lite
-./install.sh
-```
+## Design goals
 
-On Windows, run the same commands inside WSL.
+- One Rust runtime behind CLI, local API, MCP, ACP and GUI adapters.
+- Headless-first requests and bounded JSON/JSONL events; human scrollback is optional.
+- OpenAI-compatible providers, with Amortyx as an optional route and OpenCodifier as a typed decision engine.
+- Dynamic, reviewed extensions that do not require recompiling Caffeine-cli.
+- Least-privilege plugins, explicit capability grants, bounded resource use and safe failure behavior.
+- Standalone release binaries for supported desktop/server targets. Mobile and browser clients connect to the authenticated service instead of claiming local shell access.
+- Paired Python/Rust tests and benchmarks before parity claims.
 
-Then run `a0` or `a0lite`.
+These are goals, not current capabilities. Track progress and acceptance tests in the [quality plan](docs/QUALITY_PLAN.md).
 
-## A0 Lite vs Pi
+## Performance
 
-| Metric | A0 Lite 0.10.0 | Pi 1.10.0 |
-|---|---:|---:|
-| External dependencies (direct / total) | **0 / 0** | 17 / 109 |
-| Default tools | **1** | 4 |
-| Extensibility | **187 extensible functions** | 41 event hooks |
-| System prompt tokens (tools and skills included) | **552** | 1,097 |
-| Tasks passed | **100/100** | **100/100** |
-| Mean tokens per completed task | **5,816** | 9,642 |
-| Peak RAM during task | **34 MiB** | 122 MiB |
-| Installed size including runtime | **142 MiB** | 262 MiB |
-| Source lines excluding tests | **4,582 Python** | 119,199 TypeScript |
+The only recorded Rust/Python microbenchmark is the no-model `pipe --check` startup path. It does not establish agent-turn speed, task quality, or inference latency. The performance target is 10x faster local orchestration paths where measurable, with lower ready-time and memory use and unchanged task success. Remote model latency is reported separately.
 
-We compared 25 short and medium tasks across debugging, development, everyday work, OS administration and server management on four models — GPT-6.3 Astra, GPT-6.2 Sol, Kimi K3.1 Pro and DeepSeek V4.1 Flash 1017. We scored one completed run per agent, task and model. See the [full benchmark report](https://github.com/agent0ai/a0lite/blob/main/tests/benchmarks/REPORT.md) for the tasks, methods and reproduction steps.
+## Reference and provenance
 
----
+The retained Python source is based on A0 Lite v0.13.0 and remains available for differential checks. Review relevant later fixes in [the upstream audit](docs/UPSTREAM_AUDIT.md); translate applicable changes instead of merging upstream wholesale. The reference source retains its original license and attribution in [LICENSE](LICENSE).
 
-<p align="center">
-  Made by <a href="https://agent-zero.ai">Agent Zero</a>
-</p>
-<p align="center">
-  <a href="https://agent-zero.ai">Website</a> ·
-  <a href="https://github.com/agent0ai">GitHub</a> ·
-  <a href="https://discord.gg/B8KZKNsPpj">Discord</a> ·
-  <a href="https://x.com/Agent0ai">X</a> ·
-  <a href="https://www.youtube.com/@AgentZeroFW">YouTube</a> ·
-  <a href="https://github.com/sponsors/agent0ai">Sponsor</a>
-</p>
+## Project documents
+
+- [Wiki](https://github.com/aliasfoxkde/caffeine-cli/wiki)
+- [Architecture and stack adapters](src/STACK_ADAPTERS.md)
+- [Plugin safety contract](src/PLUGIN_CONTRACT.md)
+- [Upstream audit](docs/UPSTREAM_AUDIT.md)
+- [Quality plan](docs/QUALITY_PLAN.md)
+- [Contributing and agent workflow](CONTRIBUTING.md)

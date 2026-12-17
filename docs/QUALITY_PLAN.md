@@ -1,18 +1,25 @@
 # Quality audit and delivery plan
 
-Audit baseline: 2026-12-17. Repository: `a0lite-rs`, branch `codex/rust-parity`.
+Audit baseline: 2026-12-17. Project: Caffeine-cli. Repository: `aliasfoxkde/caffeine-cli`, branch `codex/caffeine-cli`.
 
 ## Current assessment
 
 - Python is the behavioral reference. Rust is still a prototype: it supports `--version`, launch validation, and `pipe --check`; it is not yet an agent runtime and does not implement `/help`.
 - Rust currently has read-only plugin manifest parsing and trusted-root discovery. This is not plugin execution: no worker starts, no capability is granted, and the discovery module is not yet wired into main startup.
+- The required product shape is one transport-independent runtime behind CLI, local API, MCP, ACP and a GUI. AI/automation responses should be typed, compact and bounded; logs and indexed knowledge support recovery without forcing transcript dumps.
+- The Cargo package and executable are renamed to `caffeine-cli` version `0.1.0`; the retained Python package remains `a0lite` for behavioral tests only. No Caffeine-cli release binary or agent runtime is available yet.
+- The local `upstream` Git remote is removed and the GitHub repository is renamed. GitHub still identifies it as a fork of `agent0ai/a0lite`; this account cannot detach the fork through the GitHub CLI/API. Detachment requires the repository Settings → General → Danger Zone → Leave fork network flow. GitHub warns that this permanently disconnects the repository and removes its Wiki/issue/PR metadata, so the Wiki is backed up in the local `caffeine-cli.wiki` clone before that action.
+- Latest original A0 Lite history was audited through v0.14.0. Applicable Rust work is tracked in [issue #1](https://github.com/aliasfoxkde/caffeine-cli/issues/1) (terminal argument normalization) and [issue #2](https://github.com/aliasfoxkde/caffeine-cli/issues/2) (portable backend traits). The optional community plugin index is deferred. See `docs/UPSTREAM_AUDIT.md`.
+- Release target classes are explicit: Linux/macOS/Windows can provide the full local CLI/service after native process parity; iOS/Android and browser/WASM are authenticated clients of that service, with local capability differences documented. No mobile or browser target has been built yet.
+- Cargo retains three-part SemVer. Release tags will use `v<major>.<minor>.<patch>.<commit-hash>` and carry concise notes, target artifacts, checksums and build metadata. No release workflow exists; add one after platform builds and parity gates are ready.
 - The isolated Python registry inventory contains 34 built-in/bundled command names, including aliases and option descriptions. It is recorded as the command-port source list; command dispatch in Rust remains unimplemented beyond `pipe --check`.
 - The Rust smoke benchmark is limited to `pipe --check`: 31 interleaved runs had identical stdout, stderr, and exit status. Median time was 185.422 ms in Python and 1.668 ms in the release binary; sampled RSS medians were 27,820 KiB and 468 KiB at a 5 ms interval. These are process-start numbers for a no-model health command, not end-to-end agent evidence.
-- The external CLI campaign is a separate baseline from the upstream A0 Lite report: its existing result ranks Python A0 Lite second, one point behind the leader, with about 2x lower end-to-end time and 15-20x fewer tokens than the comparison tools. Rust has not yet run a parity-level task campaign, so these results do not imply a Rust speedup.
-- Existing Python contract tests and Rust tests are present. Pull request CI now runs those suites; release automation remains separate and is limited to `main`.
+- The external CLI campaign is a separate historical baseline from A0 Lite. Caffeine-cli has not run a parity-level task campaign, so none of those results imply a Caffeine-cli speedup.
+- Existing Python contract tests and Rust tests are present. Pull request CI runs both suites. The inherited A0 Lite/PyPI release workflow, funding file and unused branding assets were removed; Caffeine-cli has no release workflow until platform builds and parity gates are ready.
+- Repository onboarding completed: GitHub Issues, Discussions, Wiki, auto-merge, branch-update suggestions and delete-branch-on-merge are enabled. The active no-CodeQL `Safeguards` ruleset is installed. Release immutability and issue auto-close could not be verified through the available repository API; CodeQL is not configured, and the code-coverage/code-quality rules need actual coverage uploads or GitHub feature availability to enforce.
 - Initial root guidance referenced nonexistent A0Lite-specific Harness profiles; it now names the available generic Rust profiles. GitForge’s local check reached a host admission block for Cargo commands, and its hosted pipeline listing returned 401. Aegis direct scan also requires managed admission. These are infrastructure gaps, not successful validations.
 - Rust parity tests currently cover launch argument handling and pipe health. Agent turns, model requests, cancellation, config hierarchy, plugin execution, persistence, ACP, and interactive terminal behavior do not have native end-to-end parity coverage because those runtime paths are not implemented.
-- No browser frontend is in scope. WCAG 2.1 AAA conformance is therefore not applicable as a conformance claim. Terminal accessibility still needs explicit keyboard, screen-reader, contrast, resize, and reduced-color review. WCAG 2.1 AAA includes keyboard-without-exception and enhanced contrast criteria.
+- No Rust frontend exists yet. The target is a GUI plus headless clients over the shared API; mobile and browser use authenticated service access. Accessibility criteria will be scoped and tested per actual frontend before release claims.
 - A Python terminal startup race was reproduced and fixed: a startup timeout could mark a shell ready and lose the first command. Startup now has a separate 10 second deadline, reports when a command was not run, and leaves the shell available for startup retry.
 - Python verification passed all 100 tests on Python 3.12 and 3.13; a full coverage run also passed all 100 tests on Python 3.13. Scoped coverage (`a0lite/*`) is 80.95% line (3,931/4,681) and 70.93% branch (1,003/1,414); generated temporary extension sources required `--ignore-errors` during report generation and were excluded from the scoped report.
 - CI was added for Python 3.12/3.13 and Rust stable format, test, Clippy, and rustdoc checks. `actionlint` passes. The pinned checkout and setup-uv SHAs were resolved from their upstream v6 tags on 2026-12-17. Release workflow action references are pinned and write permission is scoped to the release job.
@@ -49,11 +56,12 @@ Status: `[x]` complete, `[~]` active, `[ ]` pending, `[!]` blocked, `[-]` not ap
 
 - [x] Add pull request and main-branch CI for Python 3.12/3.13, Rust formatting, locked tests, locked Clippy with warnings denied, and Rust docs with warnings denied.
 - [x] Give workflows minimal explicit token permissions, concurrency cancellation where safe, bounded timeouts, and full-SHA-pinned third-party actions. Caches were omitted because this small crate has no measured cache need.
-- [x] Validate workflow syntax with `actionlint`; release stays limited to a version increase pushed to `main`.
+- [x] Validate CI workflow syntax with `actionlint`; no release workflow is present.
 - [x] Reconcile documented Harness profile names with actual discovery: this checkout uses generic `cargo-fmt`, `cargo-test`, and `cargo-clippy` profiles; the previously documented A0Lite-specific profile names do not exist.
 - [!] Add or repair a GitForge pipeline definition and validate it through the service. GitForge reports no authenticated token and hosted listing returned 401; do not invent or expose credentials.
 - [!] Add an Aegis repository scan to managed admission with findings triaged by severity. Existing profiles are scoped to other projects and the direct scan was rejected by host admission.
-- [x] Audit release workflow permissions, action pinning, version checks, and PyPI trusted publishing; workflow-wide write access was reduced to the release job. Artifact provenance remains pending.
+- [x] Remove inherited A0 Lite/PyPI release automation and third-party funding/branding metadata during the Caffeine-cli rename.
+- [~] Build Caffeine-cli release automation for `v<semver>.<commit-hash>` with platform artifacts, checksums and provenance after runtime parity; release immutability and issue auto-close remain unverified through the available API.
 
 ### Phase 3 — Measure and ratchet coverage
 
@@ -86,6 +94,14 @@ Status: `[x]` complete, `[~]` active, `[ ]` pending, `[!]` blocked, `[-]` not ap
 - [ ] Evaluate OpenCodifier as an optional structured `DecisionProvider`: schema negotiation, validation, latency, accuracy, cache hits, `verify`, and `abstain` all need fixture coverage. Evaluate Amortyx through the ordinary configured chat-completions provider, with health checks and the configured fallback policy.
 - [ ] Decide whether to continue optimizing from measured end-to-end attribution. Target at least 20% lower median end-to-end time or 2× faster interactive readiness while preserving task success, tokens, reliability, and tool behavior. If orchestration is a small share of task time, optimize the measured bottleneck first.
 - [ ] Keep Rust labeled prototype until every supported path has passing differential coverage, operational docs, and a successful shared CLI campaign.
+- [ ] Deliver a local API and MCP stdio adapter over the same typed runtime as the CLI; publish tool schemas, resource bounds, cancellation behavior, auth/session scope, and protocol errors. Add adversarial MCP and API conformance fixtures.
+- [ ] Add automation output mode: JSON/JSONL events, stable IDs, bounded deltas, explicit status/usage fields, redacted structured logs, and selective summary/knowledge retrieval. Preserve transcript persistence and recovery until parity acceptance says it can be replaced safely.
+- [ ] Make Amortyx the exercised local OpenAI-compatible provider path: load its configured endpoint and secret without printing either, compare requests against Python using an HTTP stub, then run paired real-backend tests after health/model checks. Add OpenCodifier as an optional decision route with schema validation, cache/latency metrics and safe abstention fallback.
+- [ ] Add dynamic script extensions without recompiling. Evaluate Rhai as a pure-data hook language with no ambient I/O, frozen engines, operation/call/data bounds, immutable source hashes and separate approvals. Use a worker process for any plugin needing filesystem, network or shell capabilities; deny on unsupported isolation and provide a static Python-to-declarative/script conversion report.
+- [ ] Establish the performance contract: require at least 10x faster local dispatch/routing/serialization paths where the Python baseline is measurable, lower idle RSS and startup-to-ready time, and no task-quality regression. Report model/network wait separately; never promise zero latency or 10x end-to-end when remote inference dominates.
+- [ ] Build release assets for Linux x86_64/aarch64, macOS x86_64/arm64 and Windows x86_64/arm64 as the native CLI/service passes target-specific process tests. Build iOS/Android bindings and browser/WASM clients against the authenticated API, and clearly publish their capability matrix. Cross-build and smoke-test each target before listing it as supported.
+- [ ] Migrate release automation to `v<semver>.<commit-hash>` Git tags while keeping Cargo's version valid SemVer. Generate concise categorized notes, checksums, SBOM/build provenance and per-platform assets; keep Python/PyPI artifacts separate until compatibility and migration are decided.
+- [ ] Install a parallel machine preview as `a0l-rs`; provide `a0l-rs-amortyx` with the existing Amortyx credential-loading behavior. Never replace `a0lite`, `a0`, the Python app tree, or their data. Compare both launchers with isolated homes and reversible PATH links.
 
 #### Slice contracts and completion gates
 
@@ -98,7 +114,8 @@ Status: `[x]` complete, `[~]` active, `[ ]` pending, `[!]` blocked, `[-]` not ap
 | Chat state | `extensions.chat`, `extensions.compact`, `extensions.title`, JSONL record contracts | Atomic chat store, resume/new/clear, compaction and isolated config snapshots | Compare serialized messages, metadata, timestamps, errors and filesystem effects over create/write/restart/resume/clear cycles. |
 | Sessions and transports | `extensions.session`, bundled `pipe` and `acp` plugins | Private session socket plus JSONL pipe and ACP adapters over the shared turn interface | Compare protocol frames, stdout purity, cancellation, one-chat-per-process, reconnect/restart, malformed frames, size limits and socket cleanup. |
 | Native plugins | `core.plugins`, plugin manifests, `extensions.plugins`, Python extension hooks | Declarative config/format rules and isolated versioned JSONL workers; static conversion report for legacy Python | Test closest-root replacement, immutable revision/hash approvals, separate capability grants, sandbox refusal, worker time/memory/message limits, crash handling and conversion coverage. No plugin code runs in-process. |
-| Frontends and stack adapters | CLI/ACP behavior; OpenCodifier and Amortyx contracts in `src/STACK_ADAPTERS.md` | CLI/ACP first, optional local GUI later; typed `DecisionProvider` and normal `ModelProvider` adapters | Verify request authorization and session isolation. OpenCodifier must validate schemas and preserve `verify`/`abstain`; Amortyx must use configured credentials, health state and fallback. Remote access remains disabled until authenticated. |
+| Frontends and stack adapters | CLI/ACP behavior; OpenCodifier and Amortyx contracts in `src/STACK_ADAPTERS.md` | CLI, local API, MCP, ACP and GUI over one typed runtime; authenticated remote access | Verify request authorization and session isolation. OpenCodifier must validate schemas and preserve `verify`/`abstain`; Amortyx must use configured credentials, health state and fallback. Remote access remains disabled until authenticated. |
+| Platform and releases | Existing Python launcher behavior and Rust capability matrix | Standalone desktop/server binaries; mobile/browser clients to the same authenticated service | Cross-target build and smoke checks; no target is advertised without its platform capability and security tests. Tags use `v<semver>.<hash>` and assets have checksums/provenance. |
 
 Every slice closes only when its Python source contract is listed, the Python oracle and Rust candidate use the same isolated fixture, unit and process-level tests pass through the shared Harness, and the owning `AGENTS.md` is current. Keep the Python command runnable through the parity period. Promote a command to supported only after its success and failure cases pass; remove the Python reference only after the whole supported matrix and task campaign pass.
 
@@ -110,6 +127,10 @@ Every slice closes only when its Python source contract is listed, the Python or
 4. Run `cargo-fmt`, `cargo-test`, and `cargo-clippy` through backend-fixed Harness and the full Python suite; record job IDs and outputs before command-dispatch work.
 5. Extend the 34-command registry inventory with one-shot exit/stdout/stderr contracts and enabled-plugin variants. Port the registry before command bodies; plugin-provided entries must come from only the trusted, enabled set.
 6. Implement `/help`, aliases, unknown-command behavior, and normalization first; differential-test shell and session spellings, then port commands by dependency order and add each to the matrix.
+7. Define the typed request/event contract before transport work; implement CLI first, then MCP stdio and local API over the same dispatcher. Keep remote listeners off until auth and session authorization tests pass.
+8. Add a stub OpenAI-compatible server to the Harness fixtures, then implement the provider/agent/terminal/chat slices. Verify Amortyx with configured credentials only after stub parity and health checks pass.
+9. Add bounded Rhai hooks for no-I/O extensions and conversion tooling; add isolated worker capabilities separately. Test hash approvals, capability denial, resource limits, crash recovery and plugin conversion reports.
+10. Add the GUI/API client and platform matrix after runtime parity. Produce per-platform release assets, compare isolated installs, and only then promote the parallel machine preview.
 
 ### Phase 5 — Documentation, accessibility, and release readiness
 
@@ -127,6 +148,9 @@ Every slice closes only when its Python source contract is listed, the Python or
 4. Every Rust supported path has a documented Python comparison contract and differential test before it is called parity.
 5. Coverage reports are reproducible, scoped, and ratcheted; thresholds reflect meaningful code rather than generated or trivial paths.
 6. All implemented commands, config, plugin boundaries, lifecycle rules, and recovery behavior have a current owning document and verification pointer.
+7. The local 10x target is measured separately for dispatch, routing, serialization, tool startup, and ready-time; end-to-end quality and latency are compared on identical tasks and backends.
+8. CLI/API/MCP/ACP/GUI adapters share one authorization and runtime path, and every shipped target has a tested capability matrix.
+9. Preview installation is parallel, reversible and leaves the Python installation and user data untouched. Release tags, artifacts, checksums and notes identify the exact source commit.
 
 ## Research references
 
@@ -138,4 +162,6 @@ Checked 2026-12-17:
 - [Cargo continuous integration guide](https://doc.rust-lang.org/cargo/guide/continuous-integration.html): use locked builds for reproducibility, Clippy for linting, and treat warning policy/toolchain updates deliberately.
 - [Cargo `--locked` documentation](https://doc.rust-lang.org/cargo/commands/cargo.html#manifest-options): fails if dependency resolution would alter the checked-in lockfile.
 - [W3C WCAG 2.1 Recommendation](https://www.w3.org/TR/WCAG21/): AAA includes keyboard access without exceptions and enhanced contrast; conformance applies to web content, not a terminal CLI by itself.
+- [Rhai operation limits](https://rhai.rs/book/safety/max-operations.html), [sandbox model](https://rhai.rs/book/safety/sandbox.html), and [feature controls](https://rhai.rs/book/start/features.html): candidate script hooks can disable ambient modules and enforce operation limits; host-registered functions still define the actual capability boundary.
+- [Wasmtime security model](https://docs.wasmtime.dev/security.html): candidate worker isolation uses capability-scoped filesystem access; resource and OS sandbox limits still need independent enforcement and tests.
 

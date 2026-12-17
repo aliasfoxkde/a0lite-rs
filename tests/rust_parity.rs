@@ -24,7 +24,7 @@ fn run_pair(args: &[&str]) -> Result<(Output, Output), Box<dyn std::error::Error
     let mut reference = Command::new("python3");
     reference.arg("-B").arg(root.join("a0lite/__main__.py"));
     reference.args(args).current_dir(&home.0);
-    let mut native = Command::new(env!("CARGO_BIN_EXE_a0lite-rs"));
+    let mut native = Command::new(env!("CARGO_BIN_EXE_caffeine-cli"));
     native.args(args).current_dir(&home.0);
 
     let set_home = |command: &mut Command| {
@@ -128,13 +128,13 @@ fn config_roots_match_python_precedence_and_project_trust() -> Result<(), Box<dy
         serde_json::Value::Object(trust.clone()).to_string(),
     )?;
 
-    let native_paths = a0lite_rs::paths::Paths::new(
+    let native_paths = caffeine_cli::paths::Paths::new(
         home.0.clone(),
         state_home.clone(),
         repository.join("a0lite"),
     );
     let native_roots = native_paths.roots(&project, &trust, false)?;
-    let native_config = a0lite_rs::config::load(&native_roots)?;
+    let native_config = caffeine_cli::config::load(&native_roots)?;
 
     let python_path = serde_json::to_string(&repository.join("a0lite").to_string_lossy())?;
     let script = format!(

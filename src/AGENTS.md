@@ -1,12 +1,12 @@
-# Rust Runtime
+# Caffeine-cli Rust Runtime
 
 ## Purpose
 
-Native implementation of A0 Lite, developed alongside the Python reference.
+Native Caffeine-cli runtime, developed alongside the retained Python A0 Lite behavioral reference.
 
 ## Ownership
 
-- `lib.rs` exposes Rust runtime modules.
+- `lib.rs` exposes Rust runtime modules. The crate is named `caffeine-cli`; the library crate is `caffeine_cli`.
 - `cli.rs` owns launch argument parsing, session target selection and launch configuration.
 - `config.rs` owns nested JSON merge, bounded `.env` syntax parsing and variable resolution.
 - `paths.rs` owns config-root resolution, project trust filtering and personal-root mapping.
@@ -18,7 +18,7 @@ Native implementation of A0 Lite, developed alongside the Python reference.
 
 ## Local Contracts
 
-- Keep the Python implementation in `a0lite/` as the behavioral oracle until Rust parity is verified.
+- Keep the Python implementation in `a0lite/` as a reference oracle until each Rust behavior is verified. Inspect later reference fixes through the procedure in `docs/UPSTREAM_AUDIT.md`; do not merge the source wholesale.
 - Add dependencies only for a concrete runtime need; lock them and verify the release artifact's runtime linkage.
 - Preserve the CLI contract before changing user-visible behavior. Compare reference and Rust outputs with isolated state.
 - Keep front ends transport-independent. CLI and ACP are clients of the same request/event model; remote access must be authenticated and deny capabilities by default.
@@ -26,6 +26,9 @@ Native implementation of A0 Lite, developed alongside the Python reference.
 - Third-party extensions use a versioned declarative manifest and, for code, a constrained worker process. Never load arbitrary native libraries into the agent process.
 - Plugin approval is bound to an immutable source revision and content hash; requested capabilities are separately granted by the user and default to denied.
 - Keep model prompts unchanged until task-quality and token measurements show a safe improvement.
+- Keep local Python reference state and Caffeine-cli state separate; the native default home must never alias `~/.a0lite`.
+- AI/automation adapters use bounded machine-readable events and the shared runtime; do not add unbounded transcript dumps to default responses.
+- Gate platform claims on the actual capability matrix. Mobile/WASM clients do not claim local shell parity.
 
 ## Work Guidance
 
