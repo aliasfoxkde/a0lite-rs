@@ -1,58 +1,41 @@
 # Caffeine-cli
 
-Caffeine-cli is an AI-first, local agent runtime under active Rust development. It is designed for compact machine control, reliable tool execution, dynamic policy routing, and deployment as a standalone binary. CLI, API, MCP, ACP and GUI clients will share one runtime and authorization path.
+Caffeine-cli is a Rust agent runtime in development. The retained Python A0 Lite source is its behavior reference, not the product runtime.
 
-The Python A0 Lite source remains in this repository only as a behavioral reference during the rewrite. Caffeine-cli is a separate project and is not an official A0 Lite release.
+## Current release
 
-> **Current status:** early prototype. The Rust executable supports version output, launch-option validation and `pipe --check`. Startup loads trusted config roots and applies process-local `--config` overrides, but no command consumes those settings yet. Provider requests, agent turns, terminal execution, chat persistence, general command dispatch, API/MCP servers and script plugins are not implemented. Linux x86_64 prereleases provide a test binary, not a feature-complete agent.
+The [Linux x86_64 prerelease](https://github.com/aliasfoxkde/caffeine-cli/releases/latest) is an early prototype. It supports `caffeine --version`, launch-option validation, and `caffeine pipe --check`. Agent turns, model requests, terminal tools, persistence, API/MCP, and plugin execution are not implemented yet.
 
-## Build and check
+Download `caffeine-linux-x86_64` and `SHA256SUMS` from the release, verify it, and place the executable on `PATH`:
 
-Install stable Rust and Cargo, then:
+```sh
+sha256sum --check SHA256SUMS
+install -m 0755 caffeine-linux-x86_64 ~/.local/bin/caffeine
+caffeine --version
+caffeine pipe --check
+```
+
+The binary uses a separate `$HOME/.caffeine-cli` state directory. It does not replace `a0lite` or `a0`. `bin/caffeine-amortyx` selects an Amortyx config and isolated state home; it cannot send provider requests until that runtime is implemented.
+
+## Build and verify
 
 ```sh
 cargo build --release --locked
 ./target/release/caffeine --version
-./target/release/caffeine pipe --check
-```
-
-Run the Python reference suite and Rust Harness checks:
-
-```sh
 uv run python -m unittest discover -t . tests
 ```
 
-Rust format, tests and Clippy run through the managed backend-fixed Harness profiles `cargo-fmt`, `cargo-test` and `cargo-clippy`. See [AGENTS.md](AGENTS.md) for isolated development and verification instructions.
+Run Rust format, tests, Clippy, and release builds through the backend-fixed Harness profiles `cargo-fmt`, `cargo-test`, `cargo-clippy`, and `cargo-build-release`.
 
-## Linux preview
+## Measured smoke path
 
-GitHub prereleases attach a standalone Linux x86_64 binary and SHA-256 checksum. Install it as `caffeine`; it has a separate `$HOME/.caffeine-cli` state directory and does not replace `a0lite` or `a0`. `caffeine-amortyx` uses a separate state home for integration testing. The preview currently supports `--version`, launch validation and `pipe --check` only; provider routing is not implemented yet.
+On Linux x86_64, `pipe --check` matched Python output across 11 interleaved runs. Rust measured 1.493 ms median / 1.974 ms p95 and 472 KiB sampled RSS; Python measured 124.170 ms / 136.927 ms and 27,920 KiB. This is a process-start health check, not an agent-turn or task-quality result. See [full measurements](tests/benchmarks/REPORT.md).
 
-## Design goals
+## Project map
 
-- One Rust runtime behind CLI, local API, MCP, ACP and GUI adapters.
-- Headless-first requests and bounded JSON/JSONL events; human scrollback is optional.
-- OpenAI-compatible providers, with Amortyx as an optional route and OpenCodifier as a typed decision engine.
-- Dynamic, reviewed extensions that do not require recompiling Caffeine-cli.
-- Least-privilege plugins, explicit capability grants, bounded resource use and safe failure behavior.
-- Standalone release binaries for supported desktop/server targets. Mobile and browser clients connect to the authenticated service instead of claiming local shell access.
-- Paired Python/Rust tests and benchmarks before parity claims.
-
-These are goals, not current capabilities. Track progress and acceptance tests in the [quality plan](docs/QUALITY_PLAN.md).
-
-## Performance
-
-The current no-model `pipe --check` smoke comparison is 83× faster at median startup and uses 59× less sampled RSS in Rust. It does not establish agent-turn speed, task quality, or inference latency. The performance target is 10x faster local orchestration paths where measurable, with lower ready-time and memory use and unchanged task success. Remote model latency is reported separately. See [full measurements](tests/benchmarks/REPORT.md).
-
-## Reference and provenance
-
-The retained Python source is based on A0 Lite v0.13.0 and remains available for differential checks. Review relevant later fixes in [the upstream audit](docs/UPSTREAM_AUDIT.md); translate applicable changes instead of merging upstream wholesale. The reference source retains its original license and attribution in [LICENSE](LICENSE).
-
-## Project documents
-
-- [Wiki](https://github.com/aliasfoxkde/caffeine-cli/wiki)
-- [Architecture and stack adapters](src/STACK_ADAPTERS.md)
-- [Plugin safety contract](src/PLUGIN_CONTRACT.md)
-- [Upstream audit](docs/UPSTREAM_AUDIT.md)
-- [Quality plan](docs/QUALITY_PLAN.md)
-- [Contributing and agent workflow](CONTRIBUTING.md)
+- [Quality plan](docs/QUALITY_PLAN.md) — implementation status and parity gates.
+- [AI workflow](docs/AI_WORKFLOW.md) — repository workflow for agents.
+- [Architecture and stack adapters](src/STACK_ADAPTERS.md) — Amortyx, OpenCodifier, and `llm.asm`.
+- [Plugin safety contract](src/PLUGIN_CONTRACT.md) — extension trust and isolation.
+- [Upstream audit](docs/UPSTREAM_AUDIT.md) — fixes to translate from the original A0 Lite source.
+- [Wiki](https://github.com/aliasfoxkde/caffeine-cli/wiki) — usage and operations reference.

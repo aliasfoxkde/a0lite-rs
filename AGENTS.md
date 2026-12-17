@@ -62,7 +62,8 @@ The GitHub repository is `aliasfoxkde/caffeine-cli`, detached from the original 
 | `tests/` | Python reference tests, Rust parity tests and opt-in benchmarks. See `tests/AGENTS.md`. |
 | `docs/` | Structure, conventions, agent workflow, quality gates and upstream audit. See `docs/AGENTS.md`. |
 | `.github/workflows/` | CI; Caffeine release workflow will be added after release gates exist. See `.github/AGENTS.md`. |
-| `.a0lite/`, `bin/` | Python-reference project settings and its existing Amortyx launcher; not a Rust install. See `.a0lite/AGENTS.md`. |
+| `.a0lite/` | Repo-backed settings for the Python behavioral reference. See `.a0lite/AGENTS.md`. |
+| `bin/` | Thin Python-reference and native launch wrappers. See `bin/AGENTS.md`. |
 | `Cargo.toml`, `Cargo.lock` | Rust package, `caffeine` executable, dependency lock and release profile. |
 
 Do not extend the Python architecture as the Caffeine runtime. Port its observable behavior into Rust modules; keep the source available as a test oracle.
@@ -90,5 +91,6 @@ Rust is currently a prototype: the executable supports version output, launch va
 | [`docs/AGENTS.md`](docs/AGENTS.md) | Project docs, quality plan and source audit. |
 | [`.github/AGENTS.md`](.github/AGENTS.md) | GitHub Actions and release workflows. |
 | [`.a0lite/AGENTS.md`](.a0lite/AGENTS.md) | Repo-backed Python settings and legacy Amortyx launcher. |
+| [`bin/AGENTS.md`](bin/AGENTS.md) | Python and native launch wrappers. |
 
 Root-owned files: `README.md`, `CONTRIBUTING.md`, `Cargo.toml`, `Cargo.lock`, `pyproject.toml`, `uv.lock`, legacy Python-reference `install.sh`/`release.json`, and `LICENSE`.
