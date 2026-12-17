@@ -131,7 +131,7 @@ Binding for every change. Update this list as the project learns; never weaken i
 | `.github/assets/` | The README banner and “YT video” below “Zero telemetry” link to the same launch video. The centered play button in `banner.svg` overlaps the original lettering. The dashboard and desktop/iPhone sessions use standalone WebP images because GitHub blocks embedded images when opening a raw SVG directly. Older PyPI descriptions still use the small SVG previews |
 | `install.sh` | Installer, also what an update runs |
 | `release.json` | What a release tells installations that look for updates: `notice`, a text shown before updating to it. The release adds `version` and `published`, its date |
-| `.github/workflows/release.yml` | Makes the release `v<version>` from a push to `main` whose version is higher than every release so far, on GitHub and on PyPI |
+| `.github/workflows/ci.yml`, `.github/workflows/release.yml` | Pull request verification and gated GitHub/PyPI releases; see [.github/AGENTS.md](.github/AGENTS.md) |
 | `.github/FUNDING.yml` | The sponsor button on GitHub: the organization `agent0ai` |
 | `LICENSE` | MIT, as Agent Zero's |
 | `CONTRIBUTING.md` | No outside contributions: pull requests only for critical security vulnerabilities |
@@ -210,7 +210,8 @@ env -u A0LITE_SESSION A0LITE_HOME=$PWD/tmp/home uv run python -m a0lite [command
 ## Verification
 
 - `uv run python -m unittest discover -t . tests` must pass
-- Rust parity work uses the Harness profiles `a0lite-rust-fmt`, `a0lite-rust-tests` and `a0lite-rust-clippy`; keep `Cargo.lock` checked in so managed builds use `--locked`
+- Rust checks use the managed Harness profiles `cargo-fmt`, `cargo-test` and `cargo-clippy`; keep `Cargo.lock` checked in so managed builds use `--locked`. Python verification runs `uv run python -m unittest discover -t . tests`.
+- `.github/workflows/ci.yml` runs Python 3.12/3.13 contract tests and Rust format, test, Clippy, and documentation checks on pull requests and pushes to `main`.
 - `a0lite-rs` remains an explicit comparison prototype until its supported command paths pass differential checks against Python
 - After changing the input box, the header or a command, run the checkout in a terminal as said under Developing A0 Lite and exercise the change, including resizing the window; the tests cover the input logic but not the terminal
 
@@ -223,7 +224,8 @@ env -u A0LITE_SESSION A0LITE_HOME=$PWD/tmp/home uv run python -m a0lite [command
 | [a0lite/plugins/AGENTS.md](a0lite/plugins/AGENTS.md) | Plugin layout and rules, and the bundled plugins |
 | [tests/AGENTS.md](tests/AGENTS.md) | Contract tests and benchmarks |
 | [docs/AGENTS.md](docs/AGENTS.md) | Quality plan and audit records |
+| [.github/AGENTS.md](.github/AGENTS.md) | GitHub Actions workflows and release automation |
 | [src/AGENTS.md](src/AGENTS.md) | Rust runtime modules, dependency policy, and parity workflow |
 | [.a0lite/AGENTS.md](.a0lite/AGENTS.md) | Repo-backed A0 Lite provider settings and the amortyx launcher |
 
-Root-owned files: `a0lite/__main__.py`, `a0lite/config.json`, `install.sh`, `release.json`, `.github/workflows/release.yml`, `.github/FUNDING.yml`, `pyproject.toml`, `uv.lock`, `README.md`, `LICENSE`, `CONTRIBUTING.md`, `.github/assets/`, `.gitignore`.
+Root-owned files: `a0lite/__main__.py`, `a0lite/config.json`, `install.sh`, `release.json`, `.github/FUNDING.yml`, `pyproject.toml`, `uv.lock`, `README.md`, `LICENSE`, `CONTRIBUTING.md`, `.github/assets/`, `.gitignore`.

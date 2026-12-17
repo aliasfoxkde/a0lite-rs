@@ -319,6 +319,21 @@ class ToolsTest(unittest.IsolatedAsyncioTestCase):
             shell.script.write_text.assert_called_once_with("echo ready\n", encoding="utf-8")
             shell.send.assert_called_once()
 
+    async def test_terminal_returns_shell_exit_result_when_startup_exits(self):
+        shell = mock.Mock()
+        shell.started = False
+        shell.busy = True
+        shell.turn = asyncio.Lock()
+        shell.exited.return_value = 127
+        exited = self.tools.Result("[The shell exited with code 127.]", False)
+        with mock.patch.object(self.terminal, "Shell", return_value=shell), mock.patch.object(
+            self.terminal, "follow", new=mock.AsyncMock(return_value=exited)
+        ):
+            result = await self.terminal.terminal(command="echo ready", session=43)
+        self.assertEqual(result, exited)
+        shell.script.write_text.assert_not_called()
+        shell.send.assert_not_called()
+
     async def test_messages_entered_during_an_answer_wait_or_queue_and_move_by_key(self):
         import extensions.input as box
         import extensions.steer as steer

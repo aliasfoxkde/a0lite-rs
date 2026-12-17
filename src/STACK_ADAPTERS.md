@@ -1,6 +1,8 @@
-# Stack Adapters
+# Stack Adapter Design
 
-Keep decision support and language generation as separate, optional interfaces.
+These are proposed adapter boundaries. The Rust prototype does not yet define or implement `ModelProvider`, `DecisionProvider`, or the shared agent runtime described below.
+
+Keep decision support and language generation as separate, optional interfaces when those runtime contracts are implemented.
 
 ## OpenCodifier
 

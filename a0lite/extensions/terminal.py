@@ -235,7 +235,10 @@ async def call(shell: Shell, command: str, input: str, reset: bool, background: 
     if not shell.started:
         startup = await follow(shell, "start")  # until its first prompt; independent of command deadlines
         if shell.busy:  # the first prompt did not arrive; keep the command for a later call
-            return Result(f"{startup.text}\n[The shell is still starting; the requested command was not run. Retry it in this session.]", None)
+            if shell.exited() is not None:
+                return startup
+            message = f"{startup.text}\n[The shell is still starting; the requested command was not run. Retry it in this session.]"
+            return Result(message, None)
         shell.started = True
     shell.absorb()  # a command left running may have ended since
     if shell.busy and input:  # what runs is answered, whatever else the call names

@@ -11,7 +11,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
@@ -20,10 +20,12 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     outputs:
       new: ${{ steps.version.outputs.new }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           fetch-depth: 0
       - name: Read the version
@@ -36,9 +38,9 @@ jobs:
           if [ "v$version" != "$highest" ] && [ "$(printf '%s\n' "$highest" "v$version" | sort -V | tail -n 1)" = "v$version" ]; then
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff # v6
         if: steps.version.outputs.new
-      - name: Test
+      - name: Test supported Python versions
         if: steps.version.outputs.new
         run: |
           for python in 3.12 3.13; do
@@ -65,7 +67,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v6
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff # v6
       - run: uv build
       - run: uv publish --check-url https://pypi.org/simple/

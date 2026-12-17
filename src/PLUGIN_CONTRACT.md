@@ -1,6 +1,14 @@
-# Rust Plugin Contract
+# Rust Plugin Design Contract
 
-Rust plugins extend behavior without loading third-party code into the agent process.
+This file describes the proposed Rust plugin boundary. It is not an implemented runtime contract.
+
+## Implemented today
+
+- Parse bounded legacy and version 1 JSON manifests, reject unknown capabilities, and preserve unknown fields under `_extras`.
+- Discover plugin manifests under trusted roots, reject symlinked entries, apply nearest-root precedence and boolean enable switches.
+- Do not execute plugins, grant capabilities, install packages, verify source hashes, or create worker processes.
+
+The sections below are design requirements for future implementation. Keep this status section current as each piece is delivered.
 
 ## Package
 

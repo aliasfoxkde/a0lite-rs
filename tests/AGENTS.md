@@ -15,7 +15,8 @@ Contract tests for the Python reference and the Rust parity boundary. Python tes
 ## Verification
 
 - `uv run python -m unittest discover -t . tests`, from the repository
-- Harness profiles: `a0lite-python-tests` and `a0lite-rust-tests`
+- Python: `uv run python -m unittest discover -t . tests`
+- Managed Rust Harness profiles: `cargo-fmt`, `cargo-test`, and `cargo-clippy`.
 
 ## Child DOX Index
 

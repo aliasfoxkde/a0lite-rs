@@ -16,6 +16,8 @@
 
 # Agent Zero Lite - smaller than Pi, more extensible
 
+> **Rust port status:** this checkout is an in-progress comparison prototype, not a complete agent runtime. The current `a0lite-rs` binary supports version reporting, launch-option validation, and the local `pipe --check` health command; agent turns, model calls, terminal tools, persisted chats, ACP, and plugin execution remain in the Python reference. The benchmark table and launch material below describe the Python A0 Lite project, not Rust parity. See [the quality plan](docs/QUALITY_PLAN.md) for implementation status and parity gates.
+
 <img src="https://raw.githubusercontent.com/agent0ai/a0lite/main/.github/assets/benchmark.webp" width="100%" alt="Peak RAM during a print quote task — A0 Lite 34 MiB, Pi 122 MiB, Claude Code 184 MiB, Codex CLI 372 MiB. A0 Lite has zero external dependencies, one tool and 552 system tokens including tools and skills. It averaged 40% fewer tokens than Pi on 100 completed pairs.">
 
 Agent Zero’s extension system, plugins and code execution, rebuilt into the smallest possible terminal agent.
