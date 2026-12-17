@@ -21,7 +21,13 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
 
-    if launch.command == ["pipe", "--check"] {
+    let inherited_session = std::env::var("A0LITE_SESSION").ok();
+    if launch.command == ["pipe", "--check"]
+        && a0lite_rs::cli::targets_local_session(
+            launch.session.as_deref(),
+            inherited_session.as_deref(),
+        )
+    {
         println!("a0lite pipe 1");
         return ExitCode::SUCCESS;
     }

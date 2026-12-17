@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Contract tests for the Python reference and the Rust parity boundary. Python test modules cover kernel dispatch, UI, chats, commands, tools, plugins, skills, config, model APIs, ACP and updates. `rust_parity.rs` compares native launch validation and the migrated pipe health check with the Python CLI, including stdout, stderr and exit code.
+Contract tests for the Python reference and the Rust parity boundary. Python test modules cover kernel dispatch, UI, chats, commands, tools, plugins, skills, config, model APIs, ACP and updates. `rust_parity.rs` compares native launch validation and the migrated pipe health check with the Python CLI, including stdout, stderr and exit code. Rust unit tests cover session routing and bounded plugin manifest parsing, including legacy metadata and capability denial.
 
 ## Local Contracts
 

@@ -8,6 +8,10 @@ pub struct Launch {
     pub command: Vec<String>,
 }
 
+pub fn targets_local_session(explicit: Option<&str>, inherited: Option<&str>) -> bool {
+    explicit.or(inherited).unwrap_or_default().is_empty()
+}
+
 pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Launch, String> {
     let mut launch = Launch::default();
     let mut command_started = false;
@@ -104,5 +108,12 @@ mod tests {
             parse_args(args(&["--config=[]"])).unwrap_err(),
             "Expected a JSON object in --config"
         );
+    }
+
+    #[test]
+    fn explicit_empty_session_clears_inherited_target() {
+        assert!(targets_local_session(Some(""), Some("running-session")));
+        assert!(!targets_local_session(None, Some("running-session")));
+        assert!(targets_local_session(None, None));
     }
 }

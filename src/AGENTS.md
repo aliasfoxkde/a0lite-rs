@@ -7,7 +7,8 @@ Native implementation of A0 Lite, developed alongside the Python reference.
 ## Ownership
 
 - `lib.rs` exposes Rust runtime modules.
-- `cli.rs` owns launch argument parsing and launch configuration.
+- `cli.rs` owns launch argument parsing, session target selection and launch configuration.
+- `plugins.rs` owns bounded plugin manifest parsing, capability validation, and unknown-field preservation.
 - `main.rs` owns the native binary entry point and currently migrated one-shot commands.
 - `Cargo.toml` owns Rust dependencies and release profile.
 - `PLUGIN_CONTRACT.md` owns the Rust plugin package, trust, isolation, and Python conversion contract.

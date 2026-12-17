@@ -6,6 +6,8 @@ Rust plugins extend behavior without loading third-party code into the agent pro
 
 Each plugin has a versioned `plugin.json` with an immutable source revision, content hash, compatibility range, configuration schema, prompt/format rules, commands, and requested capabilities. Unknown fields survive read/write under `_extras`. Config and formatting rules are data: no expression evaluation, shell interpolation, or arbitrary templates. Bound rule count, input size, regex work, and output size.
 
+The Rust parser accepts legacy A0 Lite metadata while native loading is phased in. Manifests are limited to 1 MiB, 64 requested capabilities, and 256 formatting rules or commands. Version 1 manifests validate the plugin name and version; unknown capabilities fail closed. Unknown metadata is retained under `_extras` for migration and round trips.
+
 ## Execution
 
 - Declarative plugins run inside the host's reviewed rule engine.
