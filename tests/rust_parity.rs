@@ -71,6 +71,36 @@ fn pipe_health_check_matches_python_stdout_stderr_and_exit_code()
 }
 
 #[test]
+fn help_json_lists_only_supported_commands_and_states_limits()
+-> Result<(), Box<dyn std::error::Error>> {
+    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["help", "--json"])
+        .output()?;
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(document["name"], "caffeine");
+    assert_eq!(document["status"], "prototype");
+    let commands = document["commands"].as_array().unwrap();
+    assert_eq!(commands.len(), 2);
+    assert!(
+        commands
+            .iter()
+            .all(|command| command["status"] == "implemented")
+    );
+    assert!(commands.iter().any(|command| command["name"] == "pipe"));
+    assert!(
+        document["launch_options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|option| option["name"] == "--session=<id>"
+                && option["behavior"] == "Parsed only; session forwarding is not implemented.")
+    );
+    Ok(())
+}
+
+#[test]
 fn config_roots_match_python_precedence_and_project_trust() -> Result<(), Box<dyn std::error::Error>>
 {
     let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));

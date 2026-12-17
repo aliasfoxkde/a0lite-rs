@@ -21,6 +21,44 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
 
+    if launch
+        .command
+        .first()
+        .is_some_and(|command| command == "help")
+    {
+        let json = match launch.command.as_slice() {
+            [_, option] if option == "--json" => true,
+            [_] => false,
+            _ => {
+                eprintln!("Usage: caffeine help [--json]");
+                return ExitCode::from(2);
+            }
+        };
+        match caffeine_cli::commands::render(json) {
+            Ok(output) => {
+                println!("{output}");
+                return ExitCode::SUCCESS;
+            }
+            Err(error) => {
+                eprintln!("Error: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+
+    if launch.command == ["--help"] {
+        match caffeine_cli::commands::render(false) {
+            Ok(output) => {
+                println!("{output}");
+                return ExitCode::SUCCESS;
+            }
+            Err(error) => {
+                eprintln!("Error: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+
     let cwd = match std::env::current_dir() {
         Ok(cwd) => cwd,
         Err(error) => {

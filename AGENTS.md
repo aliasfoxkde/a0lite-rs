@@ -61,7 +61,7 @@ The GitHub repository is `aliasfoxkde/caffeine-cli`, detached from the original 
 | `a0lite/` | A0 Lite Python reference and its legacy contracts. See `a0lite/core/AGENTS.md`, `a0lite/extensions/AGENTS.md` and `a0lite/plugins/AGENTS.md`. |
 | `tests/` | Python reference tests, Rust parity tests and opt-in benchmarks. See `tests/AGENTS.md`. |
 | `docs/` | Structure, conventions, agent workflow, quality gates and upstream audit. See `docs/AGENTS.md`. |
-| `.github/workflows/` | CI; Caffeine release workflow will be added after release gates exist. See `.github/AGENTS.md`. |
+| `.github/workflows/` | CI and Linux x86_64 prototype releases. See `.github/AGENTS.md`. |
 | `.a0lite/` | Repo-backed settings for the Python behavioral reference. See `.a0lite/AGENTS.md`. |
 | `bin/` | Thin Python-reference and native launch wrappers. See `bin/AGENTS.md`. |
 | `Cargo.toml`, `Cargo.lock` | Rust package, `caffeine` executable, dependency lock and release profile. |
@@ -77,7 +77,7 @@ uv run python -m unittest discover -t . tests
 
 Use backend-fixed profiles `cargo-fmt`, `cargo-test` and `cargo-clippy` for Rust validation. Keep test homes and provider fixtures isolated; never point development at the installed A0 Lite state.
 
-Rust is currently a prototype: the executable supports version output, launch validation and `pipe --check`. Startup now loads trusted config roots and applies process-local launch overrides; command dispatch, agent turns, and plugin execution remain incomplete. `CAFFEINE_HOME` keeps native state separate from the Python reference's `A0LITE_HOME`. See `docs/QUALITY_PLAN.md` for exact status.
+Rust is currently a prototype: the executable supports version output, launch validation, bounded `help`/`help --json`, and `pipe --check`. Startup loads trusted config roots and process-local launch overrides; general command dispatch, agent turns, and plugin execution remain incomplete. `CAFFEINE_HOME` keeps native state separate from the Python reference's `A0LITE_HOME`. See `docs/QUALITY_PLAN.md` for exact status.
 
 ## Child DOX index
 
