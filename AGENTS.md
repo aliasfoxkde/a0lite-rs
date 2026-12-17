@@ -87,7 +87,7 @@ When the user requests a durable behavior change, record it here or in the relev
 
 ## Project
 
-Agent Zero Lite (A0 Lite) is the ideas of Agent Zero rebuilt on minimalism: a simple, extensible, reliable agent. A tiny Python kernel dispatches; everything else is an extension that is itself extensible. Python runs on uv. The interface is a scrollback command line for people (`a0lite`) and one-shot commands for computers (`a0lite <command> [args]`).
+Agent Zero Lite (A0 Lite) is the ideas of Agent Zero rebuilt on minimalism: a simple, extensible, reliable agent. The existing Python implementation is the behavioral reference while a native Rust runtime is built alongside it. The long-term interface is transport-independent: CLI, ACP and secure front ends submit requests to the same runtime. Python runs on uv during the parity period.
 
 It talks to language models over chat completions and works through one tool, a terminal. Features arrive as extensions, one at a time; those that can be turned off are plugins, installed from GitHub.
 
@@ -96,7 +96,7 @@ It talks to language models over chat completions and works through one tool, a 
 Binding for every change. Update this list as the project learns; never weaken it silently.
 
 1. Minimal first. Every line, file and concept must earn its place. When in doubt, leave it out.
-2. Zero bloat. A0 Lite has no dependencies: the standard library only. A dependency in this repository needs the user's explicit approval; anything heavy or optional is a plugin.
+2. Zero bloat. The Python reference uses only the standard library. The Rust implementation may use small crates for concrete runtime needs, as approved by the user; lock dependencies and produce a single optimized executable with runtime linkage measured. Heavy or optional features remain plugins.
 3. The kernel only dispatches. `core/` holds small extensible functions, mostly empty, and knows the config hierarchy: which roots, settings and plugins apply. Behaviour lives in `extensions/` and `plugins/`.
 4. Everything is extensible. Every function that is a crossroad is `@extensible`, in `core/`, `extensions/` and plugins: one that decides, lists, reads, saves, sends or shows something others may want different, so a plugin can change it without touching it. A small helper of one such function need not be.
 5. Features arrive as extensions. Adding a feature must not require editing the kernel; if it does, add the smallest extensible function to the kernel and build the feature on it.
@@ -119,9 +119,9 @@ Binding for every change. Update this list as the project learns; never weaken i
 
 | Path | What it is |
 | --- | --- |
-| `a0lite/` | A0 Lite itself, and the installation's config root: all that follows up to `config.json`. It is the one folder a Python package of A0 Lite holds |
+| `a0lite/` | Python reference implementation and its installation config root: all that follows up to `config.json`. It remains executable during the Rust parity period |
 | `a0lite/__main__.py` | Entry point, runs `core.kernel.main()`. It puts its folder on the import path, so `core`, `extensions` and `plugins` are imported from there however A0 Lite was started |
-| `a0lite/core/` | The kernel: extension system, config hierarchy, plugins that are on, dispatcher, commands, text in and out. `core/__init__.py` holds `VERSION`, the only place the version is written |
+| `a0lite/core/` | The Python reference kernel: extension system, config hierarchy, plugins that are on, dispatcher, commands, text in and out. `core/__init__.py` holds the Python reference `VERSION` |
 | `a0lite/extensions/` | Bundled extensions, what A0 Lite always does: input box, chats, models, the agent, its tools, sessions, trust, plugin management, commands |
 | `a0lite/skills/` | Built-in skills: `a0lite_docs`, what the agent reads to control and extend A0 Lite |
 | `a0lite/prompts/` | `system.md`, the base of the system prompt, `compaction.md`, the request for a summary, `compaction-summary.md`, what goes around the summary, `compaction-continue.md`, what tells the model to go on after a compaction between tool calls, `steer.md`, what goes around a message that joins a running turn, `tools.md`, how a model without function calling is told to call tools, `terminal.md`, the description of the `terminal` tool, and `skills.md`, `context.md`, `cwd.md` and `date.md`, the sections of the system prompt of these names |
@@ -136,6 +136,7 @@ Binding for every change. Update this list as the project learns; never weaken i
 | `LICENSE` | MIT, as Agent Zero's |
 | `CONTRIBUTING.md` | No outside contributions: pull requests only for critical security vulnerabilities |
 | `pyproject.toml`, `uv.lock` | The uv project and the package `a0lite` for PyPI, built with hatchling, which reads the version from `core/__init__.py`. Installed from there it brings the commands `a0lite` and `a0`; unlike the installer, pip gives it `a0` also where another tool had the name. Python 3.12 or newer |
+| `Cargo.toml`, `Cargo.lock`, `src/` | The native Rust implementation, kept beside the Python reference until differential checks establish parity |
 
 ### Config hierarchy
 
@@ -209,6 +210,8 @@ env -u A0LITE_SESSION A0LITE_HOME=$PWD/tmp/home uv run python -m a0lite [command
 ## Verification
 
 - `uv run python -m unittest discover -t . tests` must pass
+- Rust parity work uses the Harness profiles `a0lite-rust-fmt`, `a0lite-rust-tests` and `a0lite-rust-clippy`; keep `Cargo.lock` checked in so managed builds use `--locked`
+- `a0lite-rs` remains an explicit comparison prototype until its supported command paths pass differential checks against Python
 - After changing the input box, the header or a command, run the checkout in a terminal as said under Developing A0 Lite and exercise the change, including resizing the window; the tests cover the input logic but not the terminal
 
 ## Child DOX Index
@@ -219,5 +222,6 @@ env -u A0LITE_SESSION A0LITE_HOME=$PWD/tmp/home uv run python -m a0lite [command
 | [a0lite/extensions/AGENTS.md](a0lite/extensions/AGENTS.md) | Bundled extensions and the rules for writing any extension |
 | [a0lite/plugins/AGENTS.md](a0lite/plugins/AGENTS.md) | Plugin layout and rules, and the bundled plugins |
 | [tests/AGENTS.md](tests/AGENTS.md) | Contract tests and benchmarks |
+| [src/AGENTS.md](src/AGENTS.md) | Rust runtime modules, dependency policy, and parity workflow |
 
 Root-owned files: `a0lite/__main__.py`, `a0lite/config.json`, `install.sh`, `release.json`, `.github/workflows/release.yml`, `.github/FUNDING.yml`, `pyproject.toml`, `uv.lock`, `README.md`, `LICENSE`, `CONTRIBUTING.md`, `.github/assets/`, `.gitignore`.

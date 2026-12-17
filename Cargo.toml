@@ -1,0 +1,18 @@
+[package]
+name = "a0lite-rs"
+version = "0.13.0"
+edition = "2024"
+license = "MIT"
+description = "Native A0 Lite runtime"
+
+[[bin]]
+name = "a0lite-rs"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
