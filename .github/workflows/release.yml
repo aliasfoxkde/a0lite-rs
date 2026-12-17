@@ -1,0 +1,51 @@
+name: Linux prototype release
+
+on:
+  push:
+    tags: ["v*.*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux-x86_64:
+    name: Linux x86_64 binary
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          fetch-depth: 0
+      - name: Verify source tag
+        shell: bash
+        run: |
+          version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          expected="v${version}.$(git rev-parse HEAD)"
+          if [[ "$GITHUB_REF_NAME" != "$expected" ]]; then
+            echo "Tag must be $expected, got $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal
+      - name: Build locked release binary
+        run: cargo +stable build --workspace --release --locked
+      - name: Package and checksum
+        run: |
+          install -D -m 0755 target/release/caffeine dist/caffeine-linux-x86_64
+          (cd dist && sha256sum caffeine-linux-x86_64 > SHA256SUMS)
+      - name: Publish prototype prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="Linux x86_64 prototype binary for local testing. This build supports --version, launch-option validation, and pipe --check; agent turns, provider calls, terminal tools, APIs, and plugins are still in development. See the repository README for current scope."
+          gh release create "$GITHUB_REF_NAME" \
+            dist/caffeine-linux-x86_64 dist/SHA256SUMS \
+            --title "$GITHUB_REF_NAME" \
+            --prerelease \
+            --notes "$notes"

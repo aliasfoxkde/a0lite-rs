@@ -80,6 +80,12 @@ pub fn load(roots_closest_first: &[impl AsRef<Path>]) -> Result<Snapshot, String
     Ok(snapshot)
 }
 
+pub fn apply_launch_overrides(snapshot: &mut Snapshot, overrides: Option<&Map<String, Value>>) {
+    if let Some(overrides) = overrides {
+        merge(&mut snapshot.settings, overrides);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,5 +117,24 @@ mod tests {
         assert_eq!(resolve("$KEY", &values), "secret value");
         assert_eq!(resolve("literal", &values), "literal");
         assert!(parse_env("BAD=\0VALUE", ".env").is_err());
+    }
+
+    #[test]
+    fn launch_overrides_merge_into_the_process_snapshot_only() {
+        let mut snapshot = Snapshot {
+            settings: json!({"model":"local", "params":{"temperature":0.2}})
+                .as_object()
+                .unwrap()
+                .clone(),
+            environment: BTreeMap::from([("TOKEN".to_owned(), "secret".to_owned())]),
+        };
+        let overrides = json!({"params":{"top_p":0.8}});
+        apply_launch_overrides(&mut snapshot, overrides.as_object());
+
+        assert_eq!(
+            Value::Object(snapshot.settings),
+            json!({"model":"local", "params":{"temperature":0.2,"top_p":0.8}})
+        );
+        assert_eq!(snapshot.environment["TOKEN"], "secret");
     }
 }

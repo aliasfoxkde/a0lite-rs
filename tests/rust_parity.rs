@@ -24,17 +24,17 @@ fn run_pair(args: &[&str]) -> Result<(Output, Output), Box<dyn std::error::Error
     let mut reference = Command::new("python3");
     reference.arg("-B").arg(root.join("a0lite/__main__.py"));
     reference.args(args).current_dir(&home.0);
-    let mut native = Command::new(env!("CARGO_BIN_EXE_caffeine-cli"));
+    let mut native = Command::new(env!("CARGO_BIN_EXE_caffeine"));
     native.args(args).current_dir(&home.0);
 
-    let set_home = |command: &mut Command| {
-        command
-            .env("HOME", &home.0)
-            .env("A0LITE_HOME", home.0.join(".a0lite"))
-            .env_remove("A0LITE_SESSION");
-    };
-    set_home(&mut reference);
-    set_home(&mut native);
+    reference
+        .env("HOME", &home.0)
+        .env("A0LITE_HOME", home.0.join(".a0lite"))
+        .env_remove("A0LITE_SESSION");
+    native
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
+        .env_remove("A0LITE_SESSION");
 
     Ok((reference.output()?, native.output()?))
 }

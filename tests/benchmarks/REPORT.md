@@ -4,6 +4,17 @@
 
 We ran this comparison on 12 December 2026. We maintain A0 Lite and wrote the tasks. This small benchmark measures correctness and token use on completed runs.
 
+## Linux binary smoke comparison
+
+On 17 December 2026, we compared `pipe --check` on Linux 6.12.107, Python 3.13.5, from `/var/tmp` with isolated homes. All 11 interleaved runs matched stdout and stderr hashes, byte counts, and exit status. This command does not start an agent turn.
+
+| Runtime | Median elapsed | p95 elapsed | Median sampled process-tree RSS | Executable |
+|---|---:|---:|---:|---:|
+| Python reference | 124.170 ms | 136.927 ms | 27,920 KiB | Python 3.13.5 interpreter |
+| Rust candidate | 1.493 ms | 1.974 ms | 472 KiB | 408 KiB stripped Linux x86_64 binary |
+
+The Rust smoke path was 83× faster at the median and used 59× less sampled RSS. These figures apply only to this health command, not agent turns, routing, model latency, or task quality. The 5 ms sampler can miss short-lived Rust startup peaks; RSS sums shared pages and is not PSS. `ldd` showed system `libc` and `libgcc`; Rust dependencies are linked into the single executable. Raw runs: `/var/tmp/caffeine-linux-pipe-11.json`.
+
 ## Rust migration checkpoint: pipe health command
 
 On 16 December 2026, we compared `pipe --check` in the Python reference and the optimized Rust binary on Linux 6.12, Python 3.13.5. Both ran from `/var/tmp` with isolated homes, emitted the same 14 stdout bytes, had empty stderr, and exited successfully in all 31 interleaved runs. This command checks the machine-facing pipe transport version; it does not start an agent turn or measure model, tool, plugin-worker, GUI or ACP behavior.

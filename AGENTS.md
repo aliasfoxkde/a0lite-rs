@@ -36,7 +36,7 @@ Keep tool-call arguments below 4,096 tokens; use smaller chunks for file content
 
 Caffeine-cli is an AI-first agent runtime paired with optional Amortyx, OpenCodifier and `llm.asm` services. The runtime should have one typed request/event core behind CLI, API, MCP, ACP and GUI clients. AI/automation paths use compact bounded data; human rendering is optional.
 
-The GitHub repository is `aliasfoxkde/caffeine-cli`. The local `upstream` remote has been removed. GitHub still reports this repository as a fork of `agent0ai/a0lite`; see `docs/UPSTREAM_AUDIT.md` for the audited source and detachment status.
+The GitHub repository is `aliasfoxkde/caffeine-cli`, detached from the original fork network. The local `upstream` remote has been removed. Audit the original A0 Lite source through the process in `docs/UPSTREAM_AUDIT.md`; do not reconnect or merge it wholesale.
 
 ## Binding principles
 
@@ -63,7 +63,7 @@ The GitHub repository is `aliasfoxkde/caffeine-cli`. The local `upstream` remote
 | `docs/` | Structure, conventions, agent workflow, quality gates and upstream audit. See `docs/AGENTS.md`. |
 | `.github/workflows/` | CI; Caffeine release workflow will be added after release gates exist. See `.github/AGENTS.md`. |
 | `.a0lite/`, `bin/` | Python-reference project settings and its existing Amortyx launcher; not a Rust install. See `.a0lite/AGENTS.md`. |
-| `Cargo.toml`, `Cargo.lock` | Rust package, executable, dependency lock and release profile. |
+| `Cargo.toml`, `Cargo.lock` | Rust package, `caffeine` executable, dependency lock and release profile. |
 
 Do not extend the Python architecture as the Caffeine runtime. Port its observable behavior into Rust modules; keep the source available as a test oracle.
 
@@ -76,7 +76,7 @@ uv run python -m unittest discover -t . tests
 
 Use backend-fixed profiles `cargo-fmt`, `cargo-test` and `cargo-clippy` for Rust validation. Keep test homes and provider fixtures isolated; never point development at the installed A0 Lite state.
 
-Rust is currently a prototype: the executable supports version output, launch validation and `pipe --check`. Config and plugin modules are library primitives, not wired into runtime startup. See `docs/QUALITY_PLAN.md` for exact status.
+Rust is currently a prototype: the executable supports version output, launch validation and `pipe --check`. Startup now loads trusted config roots and applies process-local launch overrides; command dispatch, agent turns, and plugin execution remain incomplete. `CAFFEINE_HOME` keeps native state separate from the Python reference's `A0LITE_HOME`. See `docs/QUALITY_PLAN.md` for exact status.
 
 ## Child DOX index
 

@@ -21,11 +21,12 @@ impl Paths {
 
     pub fn from_environment(install_root: PathBuf) -> Result<Self, String> {
         let user_home = env::var_os("HOME")
+            .or_else(|| env::var_os("USERPROFILE"))
             .map(PathBuf::from)
             .ok_or_else(|| "HOME is not set".to_owned())?;
-        let state_home = match env::var_os("A0LITE_HOME") {
+        let state_home = match env::var_os("CAFFEINE_HOME") {
             Some(path) if !path.is_empty() => PathBuf::from(path),
-            _ => user_home.join(".a0lite"),
+            _ => user_home.join(".caffeine-cli"),
         };
         let state_home = if state_home.is_absolute() {
             state_home

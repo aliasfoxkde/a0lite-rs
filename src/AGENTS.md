@@ -6,7 +6,7 @@ Native Caffeine-cli runtime, developed alongside the retained Python A0 Lite beh
 
 ## Ownership
 
-- `lib.rs` exposes Rust runtime modules. The crate is named `caffeine-cli`; the library crate is `caffeine_cli`.
+- `lib.rs` exposes Rust runtime modules. The Cargo package is `caffeine-cli`, library crate `caffeine_cli`, executable `caffeine`.
 - `cli.rs` owns launch argument parsing, session target selection and launch configuration.
 - `config.rs` owns nested JSON merge, bounded `.env` syntax parsing and variable resolution.
 - `paths.rs` owns config-root resolution, project trust filtering and personal-root mapping.
@@ -27,6 +27,8 @@ Native Caffeine-cli runtime, developed alongside the retained Python A0 Lite beh
 - Plugin approval is bound to an immutable source revision and content hash; requested capabilities are separately granted by the user and default to denied.
 - Keep model prompts unchanged until task-quality and token measurements show a safe improvement.
 - Keep local Python reference state and Caffeine-cli state separate; the native default home must never alias `~/.a0lite`.
+- `CAFFEINE_HOME` overrides the native state home; otherwise it is `$HOME/.caffeine-cli`. `A0LITE_HOME` is reserved for the Python oracle and is ignored by the native binary.
+- Startup loads trusted config roots once and overlays `--config` into the process snapshot. `.env` values remain in the snapshot and are never printed.
 - AI/automation adapters use bounded machine-readable events and the shared runtime; do not add unbounded transcript dumps to default responses.
 - Gate platform claims on the actual capability matrix. Mobile/WASM clients do not claim local shell parity.
 

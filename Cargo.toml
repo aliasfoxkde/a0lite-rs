@@ -6,7 +6,7 @@ license = "MIT"
 description = "AI-first local agent runtime and automation interface"
 
 [[bin]]
-name = "caffeine-cli"
+name = "caffeine"
 path = "src/main.rs"
 
 [dependencies]

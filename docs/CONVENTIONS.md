@@ -2,7 +2,7 @@
 
 ## Names and boundaries
 
-- Product: Caffeine-cli. Cargo package and executable: `caffeine-cli`; Rust library: `caffeine_cli`.
+- Product: Caffeine-cli. Cargo package: `caffeine-cli`; executable: `caffeine`; Rust library: `caffeine_cli`.
 - Rust modules use `snake_case.rs`; Cargo packages use kebab-case.
 - Keep ownership in the narrowest module: config, path resolution, provider transport, agent state, process tools, persistence, plugins, and protocol adapters each own their contract.
 - CLI, API, MCP and ACP are adapters over one runtime. Keep protocol stdout pure; diagnostics go to stderr or the structured log sink.

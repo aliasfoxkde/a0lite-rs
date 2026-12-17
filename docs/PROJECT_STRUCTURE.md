@@ -6,7 +6,7 @@
 | `a0lite/` | Retained A0 Lite Python behavioral reference. Do not treat it as Caffeine-cli product architecture or update it wholesale from A0 Lite. |
 | `tests/` | Python reference contracts, Rust process-level parity fixtures, and opt-in benchmarks. |
 | `docs/` | Project map, conventions, agent workflow, delivery plan and upstream audit. |
-| `.github/workflows/` | Pull-request CI. Caffeine-cli release automation is pending platform builds and parity gates. |
+| `.github/workflows/` | Pull-request CI and Linux x86_64 prototype prereleases from verified commit tags. |
 | `.a0lite/`, `bin/` | Repo-backed config and the existing Python Amortyx launcher. They do not configure the Rust runtime yet. |
 | `Cargo.toml`, `Cargo.lock` | Rust package metadata, runtime dependencies and release profile. |
 | `pyproject.toml`, `uv.lock` | Python reference test environment; not the Caffeine-cli release package. |
