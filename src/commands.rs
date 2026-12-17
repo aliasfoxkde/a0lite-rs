@@ -1,26 +1,8 @@
-use serde::Serialize;
-
-#[derive(Serialize)]
 struct CommandInfo {
     name: &'static str,
     arguments: &'static [&'static str],
     summary: &'static str,
     status: &'static str,
-}
-
-#[derive(Serialize)]
-struct OptionInfo {
-    name: &'static str,
-    behavior: &'static str,
-}
-
-#[derive(Serialize)]
-struct HelpDocument {
-    name: &'static str,
-    version: &'static str,
-    status: &'static str,
-    commands: &'static [CommandInfo],
-    launch_options: &'static [OptionInfo],
 }
 
 const COMMANDS: &[CommandInfo] = &[
@@ -37,6 +19,11 @@ const COMMANDS: &[CommandInfo] = &[
         status: "implemented",
     },
 ];
+
+struct OptionInfo {
+    name: &'static str,
+    behavior: &'static str,
+}
 
 const LAUNCH_OPTIONS: &[OptionInfo] = &[
     OptionInfo {
@@ -59,13 +46,33 @@ const LAUNCH_OPTIONS: &[OptionInfo] = &[
 
 pub fn render(json: bool) -> Result<String, serde_json::Error> {
     if json {
-        return serde_json::to_string(&HelpDocument {
-            name: "caffeine",
-            version: env!("CARGO_PKG_VERSION"),
-            status: "prototype",
-            commands: COMMANDS,
-            launch_options: LAUNCH_OPTIONS,
-        });
+        let commands = COMMANDS
+            .iter()
+            .map(|command| {
+                serde_json::json!({
+                    "name": command.name,
+                    "arguments": command.arguments,
+                    "summary": command.summary,
+                    "status": command.status,
+                })
+            })
+            .collect::<Vec<_>>();
+        let launch_options = LAUNCH_OPTIONS
+            .iter()
+            .map(|option| {
+                serde_json::json!({
+                    "name": option.name,
+                    "behavior": option.behavior,
+                })
+            })
+            .collect::<Vec<_>>();
+        return serde_json::to_string(&serde_json::json!({
+            "name": "caffeine",
+            "version": env!("CARGO_PKG_VERSION"),
+            "status": "prototype",
+            "commands": commands,
+            "launch_options": launch_options,
+        }));
     }
 
     let mut lines = vec![
