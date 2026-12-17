@@ -4,18 +4,19 @@ Caffeine-cli is a Rust agent runtime in development. The retained Python A0 Lite
 
 ## Current release
 
-The [Linux x86_64 prerelease](https://github.com/aliasfoxkde/caffeine-cli/releases/latest) is an early prototype. It supports `caffeine --version`, launch-option validation, and `caffeine pipe --check`. Agent turns, model requests, terminal tools, persistence, API/MCP, and plugin execution are not implemented yet.
+The [Linux x86_64 prerelease](https://github.com/aliasfoxkde/caffeine-cli/releases) is an early prototype. Download `caffeine-linux-x86_64`, `caffeine-amortyx`, and `SHA256SUMS` from the newest `v0.1.0.<commit-hash>` release. It supports `caffeine --version`, launch-option validation, and `caffeine pipe --check`. Agent turns, model requests, terminal tools, persistence, API/MCP, and plugin execution are not implemented yet.
 
-Download `caffeine-linux-x86_64` and `SHA256SUMS` from the release, verify it, and place the executable on `PATH`:
+Verify the downloaded assets and install both commands on `PATH`:
 
 ```sh
 sha256sum --check SHA256SUMS
 install -m 0755 caffeine-linux-x86_64 ~/.local/bin/caffeine
+install -m 0755 caffeine-amortyx ~/.local/bin/caffeine-amortyx
 caffeine --version
 caffeine pipe --check
 ```
 
-The binary uses a separate `$HOME/.caffeine-cli` state directory. It does not replace `a0lite` or `a0`. `bin/caffeine-amortyx` selects an Amortyx config and isolated state home; it cannot send provider requests until that runtime is implemented.
+The binary uses a separate `$HOME/.caffeine-cli` state directory. It does not replace `a0lite` or `a0`. `caffeine-amortyx` selects an Amortyx config and isolated state home; it cannot send provider requests until that runtime is implemented.
 
 ## Build and verify
 
