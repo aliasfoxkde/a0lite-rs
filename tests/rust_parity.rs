@@ -22,12 +22,10 @@ fn run_pair(args: &[&str]) -> Result<(Output, Output), Box<dyn std::error::Error
     std::fs::create_dir_all(&home.0)?;
 
     let mut reference = Command::new("python3");
-    reference
-        .args(["-B", "-m", "a0lite"])
-        .args(args)
-        .current_dir(root);
+    reference.arg("-B").arg(root.join("a0lite/__main__.py"));
+    reference.args(args).current_dir(&home.0);
     let mut native = Command::new(env!("CARGO_BIN_EXE_a0lite-rs"));
-    native.args(args).current_dir(root);
+    native.args(args).current_dir(&home.0);
 
     let set_home = |command: &mut Command| {
         command
@@ -59,5 +57,15 @@ fn launch_validation_matches_python_stdout_stderr_and_exit_code()
         assert_eq!(native.stdout, reference.stdout, "args: {args:?}");
         assert_eq!(native.stderr, reference.stderr, "args: {args:?}");
     }
+    Ok(())
+}
+
+#[test]
+fn pipe_health_check_matches_python_stdout_stderr_and_exit_code()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (reference, native) = run_pair(&["--session=", "pipe", "--check"])?;
+    assert_eq!(native.status.code(), reference.status.code());
+    assert_eq!(native.stdout, reference.stdout);
+    assert_eq!(native.stderr, reference.stderr);
     Ok(())
 }

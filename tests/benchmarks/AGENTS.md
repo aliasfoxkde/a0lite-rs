@@ -22,7 +22,7 @@ This directory owns task fixtures, graders, Docker images, token and RAM measure
 
 ## Work Guidance
 
-Use the report's commands from the repository root. Update the report and README together when results change. Show peak RAM and rounded token savings in the README. Keep the full measurements in the report.
+Use the report's commands from the repository root. Update the report and README together when the task comparison results change. Keep Rust port smoke comparisons in the report until representative agent tasks pass parity. Show peak RAM and rounded token savings in the README. Keep the full measurements in the report.
 
 ## Verification
 

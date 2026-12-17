@@ -21,6 +21,11 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
 
+    if launch.command == ["pipe", "--check"] {
+        println!("a0lite pipe 1");
+        return ExitCode::SUCCESS;
+    }
+
     eprintln!("a0lite-rs command support is in progress; use the Python reference for agent work.");
     ExitCode::from(2)
 }

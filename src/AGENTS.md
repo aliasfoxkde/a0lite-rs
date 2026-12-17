@@ -8,7 +8,7 @@ Native implementation of A0 Lite, developed alongside the Python reference.
 
 - `lib.rs` exposes Rust runtime modules.
 - `cli.rs` owns launch argument parsing and launch configuration.
-- `main.rs` owns the native binary entry point.
+- `main.rs` owns the native binary entry point and currently migrated one-shot commands.
 - `Cargo.toml` owns Rust dependencies and release profile.
 - `PLUGIN_CONTRACT.md` owns the Rust plugin package, trust, isolation, and Python conversion contract.
 - `STACK_ADAPTERS.md` owns the OpenCodifier, Amortyx, and frontend adapter boundaries.

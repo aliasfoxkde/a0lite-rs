@@ -4,6 +4,17 @@
 
 We ran this comparison on 12 December 2026. We maintain A0 Lite and wrote the tasks. This small benchmark measures correctness and token use on completed runs.
 
+## Rust migration checkpoint: pipe health command
+
+On 16 December 2026, we compared `pipe --check` in the Python reference and the optimized Rust binary on Linux 6.12, Python 3.13.5. Both ran from `/var/tmp` with isolated homes, emitted the same 14 stdout bytes, had empty stderr, and exited successfully in all 11 interleaved runs. This command checks the machine-facing pipe transport version; it does not start an agent turn or measure model, tool, plugin-worker, GUI or ACP behavior.
+
+| Runtime | Median elapsed | p95 elapsed | Median sampled process-tree RSS | Executable |
+|---|---:|---:|---:|---:|
+| Python reference | 223.019 ms | 255.595 ms | 27,868 KiB | Python 3.13.5 interpreter |
+| Rust candidate | 1.917 ms | 5.576 ms | 468 KiB | 343 KiB |
+
+That is 116× lower median startup latency and 60× lower median sampled RSS for this health command. The RSS sampler polls every 5 ms; the Rust process often exits before a full sampling interval, so its sampled peak can miss startup memory. Process-tree RSS sums shared pages and is not PSS. Treat these figures as a smoke-command comparison, not as the agent's runtime footprint. Raw runs: `/var/tmp/a0lite-pipe-health.json`.
+
 ## Results
 
 A pair is one task on one model. Each agent contributed one completed run per pair. The tables show mean tokens per task and the percentage reduction relative to Pi, rounded to one decimal place.
