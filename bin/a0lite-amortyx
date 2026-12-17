@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+credentials="$HOME/.config/amortyx/claude-amortyx.env"
+if [ ! -r "$credentials" ]; then
+    echo "Amortyx credentials not found: $credentials" >&2
+    exit 1
+fi
+
+set -a
+. "$credentials"
+set +a
+export AMORTYX_API_KEY="$ANTHROPIC_AUTH_TOKEN"
+exec a0lite --config='{"provider":"amortyx","model":"amortyx-agent"}' "$@"
