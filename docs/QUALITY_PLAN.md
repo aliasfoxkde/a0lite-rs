@@ -6,6 +6,7 @@ Audit baseline: 2026-12-17. Repository: `a0lite-rs`, branch `codex/rust-parity`.
 
 - Python is the behavioral reference. Rust is still a prototype: it supports `--version`, launch validation, and `pipe --check`; it is not yet an agent runtime and does not implement `/help`.
 - Rust currently has read-only plugin manifest parsing and trusted-root discovery. This is not plugin execution: no worker starts, no capability is granted, and the discovery module is not yet wired into main startup.
+- The isolated Python registry inventory contains 34 built-in/bundled command names, including aliases and option descriptions. It is recorded as the command-port source list; command dispatch in Rust remains unimplemented beyond `pipe --check`.
 - The Rust smoke benchmark is limited to `pipe --check`: 31 interleaved runs had identical stdout, stderr, and exit status. Median time was 185.422 ms in Python and 1.668 ms in the release binary; sampled RSS medians were 27,820 KiB and 468 KiB at a 5 ms interval. These are process-start numbers for a no-model health command, not end-to-end agent evidence.
 - The external CLI campaign is a separate baseline from the upstream A0 Lite report: its existing result ranks Python A0 Lite second, one point behind the leader, with about 2x lower end-to-end time and 15-20x fewer tokens than the comparison tools. Rust has not yet run a parity-level task campaign, so these results do not imply a Rust speedup.
 - Existing Python contract tests and Rust tests are present. Pull request CI now runs those suites; release automation remains separate and is limited to `main`.
@@ -107,7 +108,7 @@ Every slice closes only when its Python source contract is listed, the Python or
 2. Extend the Python/Rust differential matrix to cover malformed JSON, missing files, empty and quoted `.env` values, invalid NUL bytes, inherited environment variables, precedence, and exact persisted file bytes/modes. Keep fixtures under temporary homes.
 3. Add symlink, missing-root, root `/`, relative `A0LITE_HOME`, and path-with-spaces cases to the path matrix; verify the platform-specific trust behavior explicitly.
 4. Run `cargo-fmt`, `cargo-test`, and `cargo-clippy` through backend-fixed Harness and the full Python suite; record job IDs and outputs before command-dispatch work.
-5. Build a command inventory by importing the Python reference in an isolated process, capturing every name, alias, description, option, and one-shot exit/output contract. Port the registry before command bodies.
+5. Extend the 34-command registry inventory with one-shot exit/stdout/stderr contracts and enabled-plugin variants. Port the registry before command bodies; plugin-provided entries must come from only the trusted, enabled set.
 6. Implement `/help`, aliases, unknown-command behavior, and normalization first; differential-test shell and session spellings, then port commands by dependency order and add each to the matrix.
 
 ### Phase 5 — Documentation, accessibility, and release readiness
