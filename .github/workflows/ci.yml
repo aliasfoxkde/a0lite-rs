@@ -48,3 +48,14 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
         run: cargo +stable doc --workspace --no-deps --locked
+
+  rust-windows-paths:
+    name: Windows path contract
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal
+      - name: Test Windows personal config path mapping
+        run: cargo +stable test --lib paths::tests::personal_root_removes_the_windows_drive_anchor --locked

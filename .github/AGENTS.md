@@ -13,6 +13,7 @@ Own Caffeine-cli CI, security scanning, dependency update policy, and tagged cro
 - The release matrix only stages a draft after all target jobs pass. Review every asset and checksum, enable immutable releases, then publish the draft. Document signing/notarization as unavailable until credentials and platform checks are configured.
 - Tags are `v<crate-semver>.<full-commit-hash>` and the workflow verifies the tag matches the checked-out source.
 - Run the workflow checks locally or through the managed Harness before changing required checks.
+- Keep platform-specific contract jobs narrow when full parity suites depend on Unix process behavior; ensure Windows path mapping is exercised on a Windows runner.
 - Keep CodeQL permissions limited to `security-events: write`, `actions: read`, and `contents: read`; pin the supported CodeQL Action major to an immutable commit and do not expose secrets to pull-request code.
 - `SECURITY.md` owns private vulnerability reporting. Keep `docs/SECURITY_MODEL.md` aligned with actual repository settings and shipped runtime boundaries.
 - CodeQL and dependency-review workflows must use least-privilege permissions and immutable action references. Do not use `pull_request_target` to run untrusted code.

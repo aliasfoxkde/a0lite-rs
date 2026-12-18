@@ -43,8 +43,14 @@ impl Paths {
             return Err("config folder must be absolute".to_owned());
         }
         let relative = folder
-            .strip_prefix(Path::new("/"))
-            .map_err(|_| "config folder must be under /".to_owned())?;
+            .components()
+            .filter(|component| {
+                !matches!(
+                    component,
+                    std::path::Component::Prefix(_) | std::path::Component::RootDir
+                )
+            })
+            .collect::<PathBuf>();
         Ok(self
             .state_home
             .join("config")
@@ -161,6 +167,22 @@ mod tests {
             Ok(temp.0.join("state/config/work/project/.a0lite"))
         );
         assert!(paths.personal(Path::new("work/project")).is_err());
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn personal_root_removes_the_windows_drive_anchor() -> std::io::Result<()> {
+        let temp = TempDirectory::new()?;
+        let paths = Paths::new(
+            temp.0.join("user"),
+            temp.0.join("state"),
+            temp.0.join("install"),
+        );
+        assert_eq!(
+            paths.personal(Path::new(r"C:\work\project")),
+            Ok(temp.0.join(r"state\config\work\project\.a0lite"))
+        );
         Ok(())
     }
 
