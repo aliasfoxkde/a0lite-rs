@@ -36,12 +36,6 @@ const COMMANDS: &[CommandInfo] = &[
         summary: "Report implemented and unavailable native capabilities.",
         status: "implemented",
     },
-    CommandInfo {
-        name: "status",
-        arguments: &["--json"],
-        summary: "Report implemented and unavailable native capabilities.",
-        status: "implemented",
-    },
 ];
 
 struct OptionInfo {
