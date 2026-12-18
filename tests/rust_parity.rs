@@ -504,8 +504,8 @@ fn bare_start_creates_native_chat_without_python_fallback() -> Result<(), Box<dy
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("Chat "), "{stderr}");
-    let state = home.0.join(".caffeine-cli/chats");
-    assert_eq!(std::fs::read_dir(state)?.count(), 1);
+    let state = home.0.join(".caffeine-cli");
+    assert_eq!(caffeine_cli::chat_store::list_chats(&state)?.len(), 1);
     assert!(!String::from_utf8_lossy(&output.stdout).contains("unexpected fallback"));
     Ok(())
 }
