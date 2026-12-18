@@ -48,9 +48,8 @@ Build in parity slices: launch/config, commands and agent loop, tools, persisted
 
 ## Verification
 
-- `cargo fmt --all -- --check`
-- `cargo test --workspace --locked`
-- `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`
+- Submit the managed Harness profiles `a0lite-rust-fmt`, `a0lite-rust-tests`, and `a0lite-rust-clippy` from the repository root; use `cargo-build-release` for release builds.
+- Do not invoke Cargo directly; it bypasses the shared Harness resource lease.
 
 ## Child DOX Index
 
