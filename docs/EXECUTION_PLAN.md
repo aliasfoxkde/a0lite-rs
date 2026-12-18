@@ -8,21 +8,22 @@ One Rust runtime serves the native CLI, local API, MCP, ACP, and later GUI clien
 
 ## Current verified baseline
 
-- Native commands: `--version`, `help`, `help --json`, `status [--json]`, `models [--json]`, one-shot `ask [--jsonl]`, and `pipe --check`.
-- `ask` streams a single provider response. The current implementation rejects tool calls and does not save history.
+- Native commands: `--version`, `help`, `help --json`, `status [--json]`, `models [--json]`, one-shot `ask [--tools] [--jsonl]`, and `pipe --check`.
+- `ask` streams provider responses and tool events. `ask --tools` grants the bounded terminal tool for that invocation; without it, tools are not advertised or executed. Chat history is not saved yet.
 - No native interactive loop, persistent session store, general Python command registry, API/MCP/ACP service, or executable plugin system exists yet.
-- PR #18 contains security/release work and explicit no-handoff behavior. Its last checked CI run passed Rust, Python 3.12/3.13, and CodeQL. It remains open; the published Linux release predates the branch behavior.
+- Current commit `57c9069` is on PR #18. Rust, Python 3.12/3.13, CodeQL, dependency review, and review checks passed. The PR remains open pending merge.
+- Local `caffeine` points to the new Harness-built binary at `~/.local/share/caffeine-cli/releases/local-57c9069/`; `caffeine-previous` retains the old binary. The published release remains unchanged; Python `a0lite` was not replaced.
 - Existing checks and release facts are maintained in [QUALITY_PLAN.md](QUALITY_PLAN.md). Re-read CI and GitHub state before release actions.
 
 ## Phase 0 — Land the verified baseline
 
 ### Tasks
 
-- [ ] Confirm PR #18 still targets the intended base and its head matches the reviewed source.
-- [ ] Require green Rust, Python 3.12/3.13, CodeQL, dependency review, and workflow lint checks.
+- [x] Confirm PR #18 still targets the intended base and its head matches the reviewed source.
+- [x] Require green Rust, Python 3.12/3.13, CodeQL, dependency review, and workflow lint checks.
 - [ ] Merge the security/release baseline; preserve the current public release and installed Python command.
 - [ ] Build the next release as a draft from the merged source; inspect Linux binary, DEB, Windows, macOS, checksums, notes, and provenance before publishing.
-- [ ] Verify installed `caffeine` uses the new binary and that `a0lite` and their state directories remain separate.
+- [x] Verify installed `caffeine` uses the new binary and the prior binary remains available as `caffeine-previous`; leave `a0lite` and its state untouched.
 
 ### Exit gate
 
@@ -32,13 +33,13 @@ The merged commit is identifiable; all required CI is green; release assets are 
 
 ### Tasks
 
-- [ ] Implement the shared turn loop: provider request, streamed assistant response, ordered tool calls/results, follow-up requests, cumulative usage, and explicit termination limits.
-- [ ] Add native `terminal` tool schema and process execution with a fixed working directory, command-size cap, output cap, timeout, child termination, and exit status reporting.
-- [ ] Require an explicit CLI capability grant (`ask --tools`) before shell access; do not infer authorization from a model response or config loaded from an untrusted project.
-- [ ] Keep tool execution disabled by default. Emit bounded JSONL `tool_start` and `tool_result` events; keep diagnostics off protocol stdout.
-- [ ] Reject unknown tools, malformed arguments, excess calls, and round-limit exhaustion with typed errors returned to the model or caller.
-- [ ] Add loopback-provider process tests for a tool call followed by a final response, denied tool access, malformed calls, timeouts, and output truncation.
-- [ ] Update CLI help, status JSON, security contract, and Rust module contracts to match observable behavior.
+- [x] Implement the shared turn loop: provider request, streamed assistant response, ordered tool calls/results, follow-up requests, cumulative usage, and explicit termination limits.
+- [x] Add native `terminal` tool schema and process execution with a fixed working directory, command-size cap, output cap, timeout, child termination, and exit status reporting.
+- [x] Require an explicit CLI capability grant (`ask --tools`) before shell access; do not infer authorization from a model response or config loaded from an untrusted project.
+- [x] Keep tool execution disabled by default. Emit bounded JSONL `tool_start` and `tool_result` events; keep diagnostics off protocol stdout.
+- [x] Reject unknown tools, malformed arguments, excess calls, and round-limit exhaustion with explicit bounded errors returned to the model or caller.
+- [x] Add loopback-provider process tests for a tool call followed by a final response, denied tool access, malformed calls, timeouts, output truncation, and exit failures.
+- [x] Update CLI help, status JSON, security contract, and Rust module contracts to match observable behavior.
 
 ### Exit gate
 
