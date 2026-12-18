@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Contract tests for the Python reference and the Rust parity boundary. Python test modules cover kernel dispatch, UI, chats, commands, tools, plugins, skills, config, model APIs, ACP and updates. `rust_parity.rs` compares native launch validation and the migrated pipe health check with the Python CLI, including stdout, stderr and exit code; Caffeine's bounded JSON help also has a process contract. Rust unit tests cover session routing, config-root precedence and trust filtering, bounded plugin manifest parsing, legacy metadata, capability denial, nearest-root discovery and oversized-file rejection.
+Contract tests for the Python reference and the Rust parity boundary. Python test modules cover kernel dispatch, UI, chats, commands, tools, plugins, skills, config, model APIs, ACP and updates. `rust_parity.rs` compares native launch validation and the migrated pipe health check with the Python CLI, including stdout, stderr and exit code; Caffeine's bounded JSON help and compatibility handoff also have process contracts. Rust unit tests cover session routing, config-root precedence and trust filtering, bounded plugin manifest parsing, legacy metadata, capability denial, nearest-root discovery and oversized-file rejection.
 
 ## Local Contracts
 

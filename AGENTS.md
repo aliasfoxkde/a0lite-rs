@@ -77,7 +77,7 @@ uv run python -m unittest discover -t . tests
 
 Use backend-fixed profiles `cargo-fmt`, `cargo-test` and `cargo-clippy` for Rust validation. Keep test homes and provider fixtures isolated; never point development at the installed A0 Lite state.
 
-Rust is currently a prototype: the executable supports version output, launch validation, bounded `help`/`help --json`, and `pipe --check`. Startup loads trusted config roots and process-local launch overrides; general command dispatch, agent turns, and plugin execution remain incomplete. `CAFFEINE_HOME` keeps native state separate from the Python reference's `A0LITE_HOME`. See `docs/QUALITY_PLAN.md` for exact status.
+Rust is currently a prototype: native paths support version output, launch validation, bounded `help`/`help --json`, and `pipe --check`. Bare startup and unported commands hand off to installed `a0lite`; bare startup requests an isolated chat config. This compatibility path shares the Python runtime's provider configuration and chat store and is not Rust parity. The native process uses `CAFFEINE_HOME`; its compatibility subprocess inherits `A0LITE_HOME`. See `docs/QUALITY_PLAN.md` for exact status.
 
 ## Child DOX index
 

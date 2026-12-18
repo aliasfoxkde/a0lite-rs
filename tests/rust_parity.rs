@@ -100,6 +100,110 @@ fn help_json_lists_only_supported_commands_and_states_limits()
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn interactive_start_uses_the_installed_compatibility_runtime()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-compat-launch-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    )));
+    let bin = home.0.join("bin");
+    std::fs::create_dir_all(&bin)?;
+    let compatibility = bin.join("a0lite");
+    std::fs::write(
+        &compatibility,
+        "#!/bin/sh\nprintf 'compatibility-runtime-started\\n'\nprintf 'argument-count=%s\\n' \"$#\"\nfor argument do printf 'argument=%s\\n' \"$argument\"; done\nexit 23\n",
+    )?;
+    std::fs::set_permissions(&compatibility, std::fs::Permissions::from_mode(0o755))?;
+
+    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .env("PATH", &bin)
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
+        .current_dir(&home.0)
+        .output()?;
+
+    assert_eq!(output.status.code(), Some(23));
+    assert_eq!(
+        output.stdout,
+        b"compatibility-runtime-started\nargument-count=1\nargument=--isolated\n"
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn unsupported_commands_keep_their_arguments_in_compatibility_mode()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-compat-command-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    )));
+    let bin = home.0.join("bin");
+    std::fs::create_dir_all(&bin)?;
+    let compatibility = bin.join("a0lite");
+    std::fs::write(
+        &compatibility,
+        "#!/bin/sh\nfor argument do printf 'argument=%s\\n' \"$argument\"; done\nexit 23\n",
+    )?;
+    std::fs::set_permissions(&compatibility, std::fs::Permissions::from_mode(0o755))?;
+
+    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["model", "fixture-model"])
+        .env("PATH", &bin)
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
+        .current_dir(&home.0)
+        .output()?;
+
+    assert_eq!(output.status.code(), Some(23));
+    assert_eq!(output.stdout, b"argument=model\nargument=fixture-model\n");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn interactive_start_reports_a_missing_compatibility_runtime()
+-> Result<(), Box<dyn std::error::Error>> {
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-compat-missing-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    )));
+    let empty_path = home.0.join("empty-path");
+    std::fs::create_dir_all(&empty_path)?;
+
+    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .env("PATH", &empty_path)
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
+        .current_dir(&home.0)
+        .output()?;
+
+    assert_eq!(output.status.code(), Some(127));
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("Could not start the A0 Lite compatibility runtime")
+    );
+    Ok(())
+}
+
 #[test]
 fn config_roots_match_python_precedence_and_project_trust() -> Result<(), Box<dyn std::error::Error>>
 {
