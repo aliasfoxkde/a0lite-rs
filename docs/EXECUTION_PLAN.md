@@ -8,11 +8,11 @@ One Rust runtime serves the native CLI, local API, MCP, ACP, and later GUI clien
 
 ## Current verified baseline
 
-- Native commands: `--version`, `help`, `help --json`, `status [--json]`, `models [--json]`, one-shot `ask [--tools] [--jsonl]`, and `pipe --check`.
-- `ask` streams provider responses and tool events. `ask --tools` grants the bounded terminal tool for that invocation; without it, tools are not advertised or executed. Chat history is not saved yet.
-- No native interactive loop, persistent session store, general Python command registry, API/MCP/ACP service, or executable plugin system exists yet.
-- Current commit `57c9069` is on PR #18. Rust, Python 3.12/3.13, CodeQL, dependency review, and review checks passed. The PR remains open pending merge.
-- Local `caffeine` points to the new Harness-built binary at `~/.local/share/caffeine-cli/releases/local-57c9069/`; `caffeine-previous` retains the old binary. The published release remains unchanged; Python `a0lite` was not replaced.
+- Native commands: `--version`, `help`, `status`, `models`, stateless `ask`, persistent `chat`, and `pipe --check`.
+- `chat` and bare `caffeine` start an interactive session; `caffeine chat <id>` resumes it. Messages are stored as bounded JSONL with atomic replacement and restrictive Unix permissions. Shell access requires the per-invocation `--tools` grant.
+- Chat list/clear/export, cancellation, concurrent session locking, general Python command registry, API/MCP/ACP, and executable plugin system remain incomplete.
+- Phase 1 is merged to `main` in `db366ed`. The current `native-chat-sessions` branch implements phase 2 create/resume and multi-turn persistence; this slice is awaiting managed verification and review.
+- The local `caffeine` install still points to the verified phase 1 binary at `~/.local/share/caffeine-cli/releases/local-57c9069/`; `caffeine-previous` retains the prior binary. Python `a0lite` was not replaced.
 - Existing checks and release facts are maintained in [QUALITY_PLAN.md](QUALITY_PLAN.md). Re-read CI and GitHub state before release actions.
 
 ## Phase 0 — Land the verified baseline
@@ -49,9 +49,10 @@ An explicitly granted `caffeine ask --tools ...` can complete a provider → ter
 
 ### Tasks
 
-- [ ] Create a per-chat store under `CAFFEINE_HOME` with atomic writes, restrictive file permissions, bounded JSONL records, and corruption detection.
-- [ ] Add `chat new`, `chat list`, `chat resume`, `chat clear`, and `chat export` with stable IDs and exact error/exit contracts.
-- [ ] Persist system/user/assistant/tool messages, provider/model, timestamps, and usage; exclude credentials, hidden reasoning, and unredacted environment values.
+- [x] Create per-chat storage under `CAFFEINE_HOME` with atomic writes, restrictive Unix permissions, bounded JSONL records, and corruption checks.
+- [x] Add interactive chat create/resume by stable ID with human and JSONL modes; list, clear, and export commands remain pending.
+- [x] Persist system/user/assistant/tool messages without credentials, hidden reasoning, or environment values; provider/model/timestamp/usage metadata is pending.
+- [x] Verify bare native startup, two turns in one chat, persisted transcript, resume history sent to the provider, permissions, formatting, tests, and Clippy through backend-fixed Harness.
 - [ ] Add cancellation and shutdown handling; persist a consistent incomplete-turn state and report whether a tool may still be running.
 - [ ] Implement session-local settings snapshots, isolated-chat overrides, and safe concurrent session access.
 - [ ] Port command aliases and argument normalization from the Python registry; preserve output shape where AI automation depends on it.

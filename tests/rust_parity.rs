@@ -82,7 +82,7 @@ fn help_json_lists_only_supported_commands_and_states_limits()
     assert_eq!(document["name"], "caffeine");
     assert_eq!(document["status"], "ready");
     let commands = document["commands"].as_array().unwrap();
-    assert_eq!(commands.len(), 5);
+    assert_eq!(commands.len(), 6);
     assert!(
         commands
             .iter()
@@ -91,6 +91,7 @@ fn help_json_lists_only_supported_commands_and_states_limits()
     assert!(commands.iter().any(|command| command["name"] == "pipe"));
     assert!(commands.iter().any(|command| command["name"] == "models"));
     assert!(commands.iter().any(|command| command["name"] == "ask"));
+    assert!(commands.iter().any(|command| command["name"] == "chat"));
     assert!(
         document["launch_options"]
             .as_array()
@@ -473,8 +474,8 @@ fn models_command_uses_the_native_snapshot_and_process_environment_precedence()
 
 #[cfg(unix)]
 #[test]
-fn bare_start_reports_missing_native_interactive_support_without_fallback()
--> Result<(), Box<dyn std::error::Error>> {
+fn bare_start_creates_native_chat_without_python_fallback() -> Result<(), Box<dyn std::error::Error>>
+{
     use std::os::unix::fs::PermissionsExt;
 
     let home = TempHome(std::env::temp_dir().join(format!(
@@ -492,16 +493,153 @@ fn bare_start_reports_missing_native_interactive_support_without_fallback()
     std::fs::set_permissions(&python_runtime, std::fs::Permissions::from_mode(0o755))?;
 
     let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .arg(r#"--config={"provider":"fixture","model":"test-model","providers":{"fixture":{"url":"http://127.0.0.1:1/v1","key":"fixture-token"}}}"#)
         .env("PATH", &bin)
         .env("HOME", &home.0)
         .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
         .current_dir(&home.0)
         .output()?;
 
-    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.status.code(), Some(0));
     assert!(output.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("Error[interactive_not_implemented]"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Chat "), "{stderr}");
+    let state = home.0.join(".caffeine-cli/chats");
+    assert_eq!(std::fs::read_dir(state)?.count(), 1);
     assert!(!String::from_utf8_lossy(&output.stdout).contains("unexpected fallback"));
+    Ok(())
+}
+
+#[test]
+fn chat_jsonl_persists_turns_and_resume_sends_history() -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::process::Stdio;
+
+    fn read_request(stream: &mut std::net::TcpStream) -> std::io::Result<serde_json::Value> {
+        let mut bytes = Vec::new();
+        let mut chunk = [0; 2048];
+        let body_start;
+        loop {
+            let count = stream.read(&mut chunk)?;
+            if count == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "request ended early",
+                ));
+            }
+            bytes.extend_from_slice(&chunk[..count]);
+            if let Some(index) = bytes.windows(4).position(|part| part == b"\r\n\r\n") {
+                body_start = index + 4;
+                break;
+            }
+        }
+        let headers = String::from_utf8_lossy(&bytes[..body_start]).to_ascii_lowercase();
+        let length = headers
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("content-length:")?
+                    .trim()
+                    .parse::<usize>()
+                    .ok()
+            })
+            .unwrap_or(0);
+        while bytes.len() < body_start + length {
+            let count = stream.read(&mut chunk)?;
+            if count == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&chunk[..count]);
+        }
+        serde_json::from_slice(&bytes[body_start..body_start + length])
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+    }
+
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-chat-turns-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+    )));
+    let state_home = home.0.join("native-state");
+    let global = state_home.join("config/.a0lite");
+    std::fs::create_dir_all(&global)?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let endpoint = format!("http://{}/v1", listener.local_addr()?);
+    std::fs::write(
+        global.join("config.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "provider":"fixture", "model":"test-model", "providers":{"fixture":{"url":endpoint,"key":"fixture-token"}}
+        }))?,
+    )?;
+    let server = std::thread::spawn(move || -> std::io::Result<Vec<serde_json::Value>> {
+        let mut requests = Vec::new();
+        for answer in ["first answer", "second answer"] {
+            let (mut stream, _) = listener.accept()?;
+            requests.push(read_request(&mut stream)?);
+            let response = format!(
+                "data: {{\"choices\":[{{\"delta\":{{\"content\":\"{answer}\"}}}}]}}\n\ndata: [DONE]\n\n"
+            );
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                response.len(),
+                response
+            )?;
+        }
+        Ok(requests)
+    });
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["chat", "--jsonl"])
+        .current_dir(&home.0)
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", &state_home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .take()
+        .expect("piped stdin")
+        .write_all(b"first question\nsecond question\n/exit\n")?;
+    let output = child.wait_with_output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let events = String::from_utf8(output.stdout)?
+        .lines()
+        .map(serde_json::from_str::<serde_json::Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(
+        events.first().map(|event| event["type"].as_str()),
+        Some(Some("session_started"))
+    );
+    assert_eq!(
+        events.last().map(|event| event["type"].as_str()),
+        Some(Some("session_ended"))
+    );
+    let id = events[0]["id"].as_str().expect("session id");
+    let history =
+        std::fs::read_to_string(state_home.join("chats").join(id).join("messages.jsonl"))?;
+    assert!(history.contains("first question"));
+    assert!(history.contains("second answer"));
+    let requests = server.join().expect("fixture server panicked")?;
+    assert_eq!(requests.len(), 2);
+    let messages = requests[1]["messages"].as_array().expect("message history");
+    assert!(
+        messages
+            .iter()
+            .any(|message| message["content"] == "first question")
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|message| message["content"] == "first answer")
+    );
+    assert_eq!(messages.last().unwrap()["content"], "second question");
     Ok(())
 }
 
@@ -549,10 +687,11 @@ fn status_json_reports_supported_and_unavailable_capabilities()
     assert_eq!(value["runtime_status"], "ready");
     assert_eq!(value["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(value["capabilities"]["one_shot_chat"], true);
-    assert_eq!(value["capabilities"]["interactive_chat"], false);
+    assert_eq!(value["capabilities"]["interactive_chat"], true);
+    assert_eq!(value["capabilities"]["chat_history"], true);
     assert_eq!(value["capabilities"]["tool_execution"], true);
     assert_eq!(
-        value["capabilities"]["tool_execution_requires_ask_tools"],
+        value["capabilities"]["tool_execution_requires_explicit_cli_grant"],
         true
     );
     assert_eq!(value["capabilities"]["process_handoff"], false);

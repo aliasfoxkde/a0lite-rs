@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod chat_store;
 pub mod cli;
 pub mod commands;
 pub mod config;

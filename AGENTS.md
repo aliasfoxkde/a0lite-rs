@@ -72,13 +72,16 @@ Do not extend the Python architecture as the Caffeine runtime. Port its observab
 ## Development and verification
 
 ```sh
-cargo build --release --locked
+python3 /home/mkinney/repos/backend-fixed/scripts/harness_job_manager.py submit a0lite-rust-fmt --cwd "$PWD" --timeout 3600
+python3 /home/mkinney/repos/backend-fixed/scripts/harness_job_manager.py submit a0lite-rust-tests --cwd "$PWD" --timeout 3600
+python3 /home/mkinney/repos/backend-fixed/scripts/harness_job_manager.py submit a0lite-rust-clippy --cwd "$PWD" --timeout 3600
+python3 /home/mkinney/repos/backend-fixed/scripts/harness_job_manager.py submit cargo-build-release --cwd "$PWD" --timeout 3600
 uv run python -m unittest discover -t . tests
 ```
 
-Use backend-fixed profiles `cargo-fmt`, `cargo-test` and `cargo-clippy` for Rust validation. Keep test homes and provider fixtures isolated; never point development at the installed A0 Lite state.
+Wait for each returned job ID with the Harness `wait JOB_ID --timeout 60` command. Rust formatting checks, tests, Clippy and release builds must go through these managed profiles; use `host-build-lease -- cargo fmt --all` only to apply formatting. Keep test homes and provider fixtures isolated; never point development at the installed A0 Lite state.
 
-Native Rust supports version output, bounded help, `status [--json]`, `models [--json]`, `ask [--tools] [--jsonl] <text>`, and `pipe --check`. `ask --tools` explicitly enables a bounded local shell tool; tools are denied by default. Interactive sessions, persisted chat, general command dispatch, and plugin execution remain incomplete. Unsupported commands fail explicitly with stable error codes; there is no Python runtime handoff. The Python implementation remains a test oracle and independent executable. Native state uses `CAFFEINE_HOME`; see `docs/EXECUTION_PLAN.md` and `docs/QUALITY_PLAN.md` for delivery sequence and exact status.
+Native Rust supports version output, bounded help, `status [--json]`, `models [--json]`, stateless `ask`, persistent interactive `chat`, and `pipe --check`. Bare `caffeine` starts a chat; `caffeine chat <id>` resumes it. Chat state is private and bounded under `CAFFEINE_HOME`. Local shell access requires the explicit `--tools` option on each invocation. Chat list/clear/export, cancellation, general command parity, API/MCP/ACP, and plugin execution remain incomplete. Unsupported commands fail explicitly with stable error codes; there is no Python runtime handoff. The Python implementation remains a test oracle and independent executable. See `docs/EXECUTION_PLAN.md` and `docs/QUALITY_PLAN.md` for delivery sequence and exact status.
 
 ## Child DOX index
 

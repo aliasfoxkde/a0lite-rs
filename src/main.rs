@@ -1,4 +1,4 @@
-use std::io::{self, Write};
+use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 
 #[derive(Clone, Copy)]
@@ -53,13 +53,13 @@ fn status(json: bool) -> ExitCode {
         "runtime": "caffeine",
         "version": env!("CARGO_PKG_VERSION"),
         "runtime_status": "ready",
-        "commands": ["ask", "help", "models", "pipe", "status"],
+        "commands": ["ask", "chat", "help", "models", "pipe", "status"],
         "capabilities": {
             "one_shot_chat": true,
-            "interactive_chat": false,
+            "interactive_chat": true,
             "tool_execution": true,
-            "tool_execution_requires_ask_tools": true,
-            "chat_history": false,
+            "tool_execution_requires_explicit_cli_grant": true,
+            "chat_history": true,
             "session_routing": false,
             "api": false,
             "mcp": false,
@@ -72,12 +72,277 @@ fn status(json: bool) -> ExitCode {
         println!("{value}");
     } else {
         println!("Caffeine runtime: ready");
-        println!("Native commands: ask, help, models, pipe, status");
+        println!("Native commands: ask, chat, help, models, pipe, status");
         println!(
-            "Shell tools require `ask --tools`; interactive turns, history, sessions, API/MCP/ACP, and plugins are unavailable."
+            "Shell tools require an explicit `--tools` grant. Session routing, API/MCP/ACP, and plugin execution are unavailable."
         );
     }
     ExitCode::SUCCESS
+}
+
+fn read_chat_line<R: BufRead>(reader: &mut R, limit: usize) -> io::Result<Option<String>> {
+    let mut bytes = Vec::with_capacity(256);
+    loop {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            if bytes.is_empty() {
+                return Ok(None);
+            }
+            break;
+        }
+        let newline = available.iter().position(|byte| *byte == b'\n');
+        let count = newline.map_or(available.len(), |index| index + 1);
+        if bytes.len().saturating_add(count) > limit {
+            reader.consume(count);
+            loop {
+                let (count, found_newline) = {
+                    let available = reader.fill_buf()?;
+                    if available.is_empty() {
+                        break;
+                    }
+                    let newline = available.iter().position(|byte| *byte == b'\n');
+                    (
+                        newline.map_or(available.len(), |index| index + 1),
+                        newline.is_some(),
+                    )
+                };
+                reader.consume(count);
+                if found_newline {
+                    break;
+                }
+            }
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "input exceeded the 1 MiB limit",
+            ));
+        }
+        bytes.extend_from_slice(&available[..count]);
+        reader.consume(count);
+        if newline.is_some() {
+            break;
+        }
+    }
+    if bytes.last() == Some(&b'\n') {
+        bytes.pop();
+    }
+    if bytes.last() == Some(&b'\r') {
+        bytes.pop();
+    }
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))
+}
+
+fn emit_turn_event(event: caffeine_cli::agent::TurnEvent, jsonl: bool) {
+    let mut stdout = io::stdout().lock();
+    match event {
+        caffeine_cli::agent::TurnEvent::TextDelta(text) if jsonl => {
+            let _ = writeln!(
+                stdout,
+                "{}",
+                serde_json::json!({"type":"text_delta","text":text})
+            );
+        }
+        caffeine_cli::agent::TurnEvent::Completed {
+            provider,
+            model,
+            usage,
+        } if jsonl => {
+            let _ = writeln!(
+                stdout,
+                "{}",
+                serde_json::json!({"type":"completed","provider":provider,"model":model,"usage":usage})
+            );
+        }
+        caffeine_cli::agent::TurnEvent::ToolStart { id, name } if jsonl => {
+            let _ = writeln!(
+                stdout,
+                "{}",
+                serde_json::json!({"type":"tool_start","id":id,"name":name})
+            );
+        }
+        caffeine_cli::agent::TurnEvent::ToolResult { id, name, result } if jsonl => {
+            let _ = writeln!(
+                stdout,
+                "{}",
+                serde_json::json!({"type":"tool_result","id":id,"name":name,"result":result})
+            );
+        }
+        caffeine_cli::agent::TurnEvent::TextDelta(text) => {
+            let _ = write!(stdout, "{text}");
+        }
+        caffeine_cli::agent::TurnEvent::ToolStart { name, .. } => eprintln!("[tool start: {name}]"),
+        caffeine_cli::agent::TurnEvent::ToolResult { name, result, .. } => {
+            eprintln!("[tool result: {name}]\n{result}")
+        }
+        caffeine_cli::agent::TurnEvent::Completed { .. } => {}
+    }
+    let _ = stdout.flush();
+}
+
+fn chat(snapshot: &caffeine_cli::config::Snapshot, args: &[String]) -> ExitCode {
+    let mut jsonl = false;
+    let mut allow_tools = false;
+    let mut id = None;
+    for arg in args {
+        match arg.as_str() {
+            "--jsonl" if !jsonl => jsonl = true,
+            "--tools" if !allow_tools => allow_tools = true,
+            value if value.starts_with('-') => {
+                return fail(
+                    "invalid_arguments",
+                    &format!("unknown chat option: {value}"),
+                    false,
+                    if jsonl {
+                        ErrorOutput::JsonLines
+                    } else {
+                        ErrorOutput::Human
+                    },
+                    2,
+                );
+            }
+            value if id.is_none() => id = Some(value),
+            _ => {
+                return fail(
+                    "invalid_arguments",
+                    "usage: caffeine chat [--tools] [--jsonl] [<id>]",
+                    false,
+                    if jsonl {
+                        ErrorOutput::JsonLines
+                    } else {
+                        ErrorOutput::Human
+                    },
+                    2,
+                );
+            }
+        }
+    }
+    let error_output = if jsonl {
+        ErrorOutput::JsonLines
+    } else {
+        ErrorOutput::Human
+    };
+    let cwd = match std::env::current_dir() {
+        Ok(cwd) => cwd,
+        Err(error) => return fail("runtime_error", &error.to_string(), false, error_output, 1),
+    };
+    let prompt = match caffeine_cli::agent::system_prompt(snapshot, &cwd) {
+        Ok(prompt) => prompt,
+        Err(error) => return fail("prompt_error", &error, false, error_output, 1),
+    };
+    let settings = serde_json::Value::Object(snapshot.settings.clone());
+    let (provider, model) = match caffeine_cli::provider::selected(&settings) {
+        Ok(selected) => selected,
+        Err(error) => return provider_failure(error, error_output),
+    };
+    if let Some(variable) = missing_credential(&provider, snapshot) {
+        return fail(
+            "missing_credential",
+            &format!("set the configured provider credential variable `{variable}`"),
+            false,
+            error_output,
+            1,
+        );
+    }
+    let paths = match caffeine_cli::paths::Paths::from_environment(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("a0lite"),
+    ) {
+        Ok(paths) => paths,
+        Err(error) => return fail("config_error", &error, false, error_output, 1),
+    };
+    let mut session = match id {
+        Some(id) => match caffeine_cli::chat_store::Chat::open(&paths.state_home, id) {
+            Ok(chat) => chat,
+            Err(error) => return fail("chat_open_error", &error, false, error_output, 1),
+        },
+        None => match caffeine_cli::chat_store::Chat::create(&paths.state_home, &cwd) {
+            Ok(chat) => chat,
+            Err(error) => return fail("chat_create_error", &error, false, error_output, 1),
+        },
+    };
+    if jsonl {
+        println!(
+            "{}",
+            serde_json::json!({"type":"session_started","id":session.id})
+        );
+    } else {
+        eprintln!("Chat {} — enter /exit to quit", session.id);
+    }
+    let stdin = io::stdin();
+    let mut input = stdin.lock();
+    let mut turn_failed = false;
+    loop {
+        if !jsonl {
+            eprint!("You> ");
+            let _ = io::stderr().flush();
+        }
+        let line = match read_chat_line(&mut input, 1024 * 1024) {
+            Ok(Some(line)) => line,
+            Ok(None) => break,
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+                if jsonl {
+                    println!(
+                        "{}",
+                        serde_json::json!({"type":"error","code":"input_too_large","message":error.to_string(),"retryable":false})
+                    );
+                } else {
+                    eprintln!("Error: {error}");
+                }
+                continue;
+            }
+            Err(error) => return fail("input_error", &error.to_string(), false, error_output, 1),
+        };
+        let text = line.trim();
+        if text == "/exit" || text == "/quit" {
+            break;
+        }
+        if text.is_empty() {
+            continue;
+        }
+        let result = caffeine_cli::agent::run_turn(
+            caffeine_cli::agent::TurnRequest {
+                provider: &provider,
+                model: &model,
+                snapshot,
+                system_prompt: prompt.clone(),
+                input: text,
+                messages: &mut session.messages,
+                allow_tools,
+            },
+            |event| emit_turn_event(event, jsonl),
+        );
+        if let Err(error) = session.save() {
+            return fail("chat_save_error", &error, false, error_output, 1);
+        }
+        if let Err(error) = result {
+            let retryable = error.kind == caffeine_cli::provider::FailureKind::Retryable;
+            if jsonl {
+                println!(
+                    "{}",
+                    serde_json::json!({"type":"error","code":if retryable {"provider_retryable"} else {"provider_error"},"message":error.message,"retryable":retryable})
+                );
+            } else {
+                eprintln!("Error: {}", error.message);
+            }
+            turn_failed = true;
+            if !retryable {
+                break;
+            }
+        } else {
+            turn_failed = false;
+        }
+    }
+    if jsonl {
+        println!(
+            "{}",
+            serde_json::json!({"type":"session_ended","id":session.id})
+        );
+    }
+    if turn_failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
 }
 
 fn load_snapshot(
@@ -199,13 +464,17 @@ fn ask(snapshot: &caffeine_cli::config::Snapshot, args: &[String]) -> ExitCode {
         );
     }
     let mut stdout = io::stdout().lock();
+    let mut messages = Vec::new();
     let result = caffeine_cli::agent::run_turn(
-        &provider,
-        &model,
-        snapshot,
-        prompt,
-        &input,
-        allow_tools,
+        caffeine_cli::agent::TurnRequest {
+            provider: &provider,
+            model: &model,
+            snapshot,
+            system_prompt: prompt,
+            input: &input,
+            messages: &mut messages,
+            allow_tools,
+        },
         |event| {
             let completed = matches!(&event, caffeine_cli::agent::TurnEvent::Completed { .. });
             let rendered = match event {
@@ -265,15 +534,6 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if launch.command.is_empty() {
-        return fail(
-            "interactive_not_implemented",
-            "interactive agent turns are not implemented yet; use `caffeine ask <text>` or `caffeine help`",
-            false,
-            ErrorOutput::Human,
-            2,
-        );
-    }
     if launch.isolated {
         return fail(
             "isolated_sessions_not_implemented",
@@ -358,6 +618,11 @@ fn main() -> ExitCode {
         .command
         .first()
         .is_some_and(|command| command == "ask");
+    let chat_command = launch.command.is_empty()
+        || launch
+            .command
+            .first()
+            .is_some_and(|command| command == "chat");
     let status_command = launch
         .command
         .first()
@@ -395,7 +660,7 @@ fn main() -> ExitCode {
             false
         }
     };
-    if !models_command && !ask_command && !pipe_check && !status_command {
+    if !models_command && !ask_command && !chat_command && !pipe_check && !status_command {
         return fail(
             "unsupported_command",
             "this command is not available in the native runtime; run `caffeine help --json` to inspect supported commands",
@@ -405,10 +670,10 @@ fn main() -> ExitCode {
         );
     }
 
-    if launch.config.is_some() && !models_command && !ask_command {
+    if launch.config.is_some() && !models_command && !ask_command && !chat_command {
         return fail(
             "unsupported_launch_option",
-            "--config overrides are currently supported only by `ask` and `models`",
+            "--config overrides are currently supported only by `ask`, `chat`, and `models`",
             false,
             ErrorOutput::Human,
             2,
@@ -432,6 +697,19 @@ fn main() -> ExitCode {
             },
             &launch.command[1..],
         );
+    }
+
+    if chat_command {
+        let error_output = if launch.command.iter().any(|arg| arg == "--jsonl") {
+            ErrorOutput::JsonLines
+        } else {
+            ErrorOutput::Human
+        };
+        let snapshot = match load_snapshot(&launch) {
+            Ok(snapshot) => snapshot,
+            Err(error) => return fail("config_error", &error, false, error_output, 1),
+        };
+        return chat(&snapshot, launch.command.get(1..).unwrap_or_default());
     }
 
     let snapshot = match load_snapshot(&launch) {

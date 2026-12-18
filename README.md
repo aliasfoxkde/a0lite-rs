@@ -1,10 +1,10 @@
 # Caffeine-cli
 
-Caffeine-cli is a Rust agent runtime in development. The retained Python A0 Lite source is its behavior reference, not the product runtime.
+Caffeine-cli is a Rust agent runtime. The retained Python A0 Lite source is its behavior reference, not the product runtime.
 
 ## Current release
 
-The [official release page](https://github.com/aliasfoxkde/caffeine-cli/releases) contains earlier Linux binaries that predate the current source and still hand unsupported commands to an installed `a0lite`. Current native commands are `caffeine --version`, bounded help, `caffeine status [--json]`, `caffeine models [--json]`, `caffeine ask [--tools] [--jsonl] <text>`, and `caffeine pipe --check`. `ask` streams a provider turn; local shell access is off by default and requires `--tools`. The shell runs with the current user's permissions in the working directory, with command, output, and time limits. Chat history and interactive sessions are not implemented. Unsupported commands return a stable error; they are never handed to Python.
+The [official release page](https://github.com/aliasfoxkde/caffeine-cli/releases) contains earlier Linux binaries that predate current source. The native CLI supports `caffeine chat [--tools] [--jsonl] [<id>]`, one-shot `caffeine ask [--tools] [--jsonl] <text>`, `models`, `status`, `help`, and `pipe --check`. Bare `caffeine` starts a new interactive chat. Chat history is stored under `$CAFFEINE_HOME/chats` (default `~/.caffeine-cli/chats`) and can be resumed with `caffeine chat <id>`. Local shell access requires the explicit `--tools` option for that invocation; commands use the current user's permissions and are bounded by input, output, and time limits. API/MCP/ACP and plugin execution are not implemented. Unsupported commands return a stable error and are never handed to Python.
 
 Verify the downloaded binary and install it on `PATH`:
 
@@ -16,19 +16,18 @@ caffeine pipe --check
 caffeine status --json
 ```
 
-Bare `caffeine` currently returns `interactive_not_implemented`. Use `caffeine ask "..."` for a single native model turn. It does not execute tools or retain chat history.
+Configure a provider in `$CAFFEINE_HOME/config/.a0lite/config.json` and its `.env`, or pass process-local JSON with `--config='<object>'`. Run `caffeine chat` for an interactive session or `caffeine chat --jsonl` for machine-readable events. The session ID is printed to stderr in human mode and included in the initial JSONL event. Resume it with `caffeine chat <id>`. Use `/exit` or `/quit` to leave. `caffeine ask "..."` sends a stateless turn.
 
 Native Rust state uses a separate `$HOME/.caffeine-cli` directory. `caffeine models` reads `$CAFFEINE_HOME/config/.a0lite/config.json` and its `.env`; process environment values take precedence. The local `caffeine-amortyx` wrapper selects the Amortyx provider/model and a separate state home. It does not load credentials; configure the provider key through the normal native environment or config path. Neither launcher replaces `a0lite` or `a0`.
 
 ## Build and verify
 
 ```sh
-cargo build --release --locked
-./target/release/caffeine --version
+python3 /home/mkinney/repos/backend-fixed/scripts/harness_job_manager.py submit cargo-build-release --cwd "$PWD" --timeout 3600
 uv run python -m unittest discover -t . tests
 ```
 
-Run Rust format, tests, Clippy, and release builds through the backend-fixed Harness profiles `cargo-fmt`, `cargo-test`, `cargo-clippy`, and `cargo-build-release`. The tagged release workflow stages a draft with Linux x86_64 binary and `.deb`, Windows x86_64, macOS Intel, macOS Apple Silicon, and checksums after all builds succeed. Review the draft, enable immutable releases, then publish it. Published immutable releases still contain the legacy `caffeine-amortyx` asset; new releases omit it.
+Use the backend-fixed Harness profiles `a0lite-rust-fmt`, `a0lite-rust-tests`, `a0lite-rust-clippy`, and `cargo-build-release` for Rust work, then wait for each returned job ID. The tagged release workflow stages a draft with Linux x86_64 binary and `.deb`, Windows x86_64, macOS Intel, macOS Apple Silicon, and checksums after all builds succeed. Review the draft, enable immutable releases, then publish it. Published immutable releases still contain the legacy `caffeine-amortyx` asset; new releases omit it.
 
 ## Measured smoke path
 

@@ -43,18 +43,29 @@ pub struct TurnResult {
     pub usage: Value,
 }
 
-pub fn run_turn<F>(
-    provider: &Provider,
-    model: &str,
-    snapshot: &Snapshot,
-    system_prompt: String,
-    input: &str,
-    allow_tools: bool,
-    mut emit: F,
-) -> Result<TurnResult, ProviderError>
+pub struct TurnRequest<'a> {
+    pub provider: &'a Provider,
+    pub model: &'a str,
+    pub snapshot: &'a Snapshot,
+    pub system_prompt: String,
+    pub input: &'a str,
+    pub messages: &'a mut Vec<Value>,
+    pub allow_tools: bool,
+}
+
+pub fn run_turn<F>(request: TurnRequest<'_>, mut emit: F) -> Result<TurnResult, ProviderError>
 where
     F: FnMut(TurnEvent),
 {
+    let TurnRequest {
+        provider,
+        model,
+        snapshot,
+        system_prompt,
+        input,
+        messages,
+        allow_tools,
+    } = request;
     if input.len() > INPUT_LIMIT {
         return Err(ProviderError {
             kind: FailureKind::Permanent,
@@ -74,10 +85,10 @@ where
         crate::config::merge(&mut selected_provider.body, model_body);
         strip_unset(&mut selected_provider.body);
     }
-    let mut messages = vec![
-        json!({"role":"system","content":system_prompt}),
-        json!({"role":"user","content":input}),
-    ];
+    if messages.is_empty() {
+        messages.push(json!({"role":"system","content":system_prompt}));
+    }
+    messages.push(json!({"role":"user","content":input}));
     let tools = if allow_tools {
         terminal_schema()
     } else {
@@ -89,7 +100,7 @@ where
     for round in 0..=TOOL_ROUND_LIMIT {
         let reply = selected_provider.chat_completions(
             model,
-            &messages,
+            messages,
             &tools,
             &snapshot.environment,
             |text| emit(TurnEvent::TextDelta(text.to_owned())),
@@ -105,7 +116,7 @@ where
         if !allow_tools {
             return Err(ProviderError {
                 kind: FailureKind::Permanent,
-                message: "provider requested tools; rerun with `ask --tools` to authorize local shell execution".to_owned(),
+                message: "provider requested tools; restart this command with `--tools` to authorize local shell execution".to_owned(),
             });
         }
         if round == TOOL_ROUND_LIMIT || tool_calls_run + calls.len() > TOOL_CALL_LIMIT {
