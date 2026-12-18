@@ -175,7 +175,9 @@ fn emit_turn_event(event: caffeine_cli::agent::TurnEvent, jsonl: bool) {
         caffeine_cli::agent::TurnEvent::ToolResult { name, result, .. } => {
             eprintln!("[tool result: {name}]\n{result}")
         }
-        caffeine_cli::agent::TurnEvent::Completed { .. } => {}
+        caffeine_cli::agent::TurnEvent::Completed { .. } => {
+            let _ = writeln!(stdout);
+        }
     }
     let _ = stdout.flush();
 }
@@ -322,6 +324,7 @@ fn chat(snapshot: &caffeine_cli::config::Snapshot, args: &[String]) -> ExitCode 
                     serde_json::json!({"type":"error","code":if retryable {"provider_retryable"} else {"provider_error"},"message":error.message,"retryable":retryable})
                 );
             } else {
+                println!();
                 eprintln!("Error: {}", error.message);
             }
             turn_failed = true;
@@ -342,6 +345,130 @@ fn chat(snapshot: &caffeine_cli::config::Snapshot, args: &[String]) -> ExitCode 
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+fn chat_management(args: &[String]) -> Option<ExitCode> {
+    let action = args.first().map(String::as_str)?;
+    if !["list", "clear", "export"].contains(&action) {
+        return None;
+    }
+    let paths = match caffeine_cli::paths::Paths::from_environment(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("a0lite"),
+    ) {
+        Ok(paths) => paths,
+        Err(error) => return Some(fail("config_error", &error, false, ErrorOutput::Human, 1)),
+    };
+    match action {
+        "list" => {
+            let json = args.get(1).is_some_and(|arg| arg == "--json");
+            if args.len() != 1 + usize::from(json) {
+                return Some(fail(
+                    "invalid_arguments",
+                    "usage: caffeine chat list [--json]",
+                    false,
+                    ErrorOutput::Human,
+                    2,
+                ));
+            }
+            let chats = match caffeine_cli::chat_store::list_chats(&paths.state_home) {
+                Ok(chats) => chats,
+                Err(error) => {
+                    return Some(fail(
+                        "chat_list_error",
+                        &error,
+                        false,
+                        if json {
+                            ErrorOutput::Json
+                        } else {
+                            ErrorOutput::Human
+                        },
+                        1,
+                    ));
+                }
+            };
+            if json {
+                println!(
+                    "{}",
+                    serde_json::json!({"chats":chats.iter().map(|chat| serde_json::json!({"id":chat.id,"created_at":chat.created_at})).collect::<Vec<_>>()})
+                );
+            } else if chats.is_empty() {
+                println!("No chats.");
+            } else {
+                for chat in chats {
+                    println!("{}\t{}", chat.id, chat.created_at);
+                }
+            }
+            Some(ExitCode::SUCCESS)
+        }
+        "clear" => {
+            if args.len() != 2 {
+                return Some(fail(
+                    "invalid_arguments",
+                    "usage: caffeine chat clear <id>",
+                    false,
+                    ErrorOutput::Human,
+                    2,
+                ));
+            }
+            match caffeine_cli::chat_store::clear_chat(&paths.state_home, &args[1]) {
+                Ok(()) => {
+                    println!("Cleared chat {}", args[1]);
+                    Some(ExitCode::SUCCESS)
+                }
+                Err(error) => Some(fail(
+                    "chat_clear_error",
+                    &error,
+                    false,
+                    ErrorOutput::Human,
+                    1,
+                )),
+            }
+        }
+        "export" => {
+            let jsonl = args.get(2).is_some_and(|arg| arg == "--jsonl");
+            if args.len() != 2 + usize::from(jsonl) {
+                return Some(fail(
+                    "invalid_arguments",
+                    "usage: caffeine chat export <id> [--jsonl]",
+                    false,
+                    ErrorOutput::Human,
+                    2,
+                ));
+            }
+            let chat = match caffeine_cli::chat_store::Chat::open(&paths.state_home, &args[1]) {
+                Ok(chat) => chat,
+                Err(error) => {
+                    return Some(fail(
+                        "chat_export_error",
+                        &error,
+                        false,
+                        ErrorOutput::Human,
+                        1,
+                    ));
+                }
+            };
+            if jsonl {
+                for message in chat.messages {
+                    println!("{}", message);
+                }
+            } else {
+                match serde_json::to_string(&chat.messages) {
+                    Ok(value) => println!("{value}"),
+                    Err(error) => {
+                        return Some(fail(
+                            "chat_export_error",
+                            &error.to_string(),
+                            false,
+                            ErrorOutput::Human,
+                            1,
+                        ));
+                    }
+                }
+            }
+            Some(ExitCode::SUCCESS)
+        }
+        _ => None,
     }
 }
 
@@ -700,6 +827,10 @@ fn main() -> ExitCode {
     }
 
     if chat_command {
+        let chat_args = launch.command.get(1..).unwrap_or_default();
+        if let Some(result) = chat_management(chat_args) {
+            return result;
+        }
         let error_output = if launch.command.iter().any(|arg| arg == "--jsonl") {
             ErrorOutput::JsonLines
         } else {
@@ -709,7 +840,21 @@ fn main() -> ExitCode {
             Ok(snapshot) => snapshot,
             Err(error) => return fail("config_error", &error, false, error_output, 1),
         };
-        return chat(&snapshot, launch.command.get(1..).unwrap_or_default());
+        let args = match chat_args.first().map(String::as_str) {
+            Some("new") => &chat_args[1..],
+            Some("resume") if chat_args.len() > 1 => &chat_args[1..],
+            Some("resume") => {
+                return fail(
+                    "invalid_arguments",
+                    "usage: caffeine chat resume <id> [--tools] [--jsonl]",
+                    false,
+                    error_output,
+                    2,
+                );
+            }
+            _ => chat_args,
+        };
+        return chat(&snapshot, args);
     }
 
     let snapshot = match load_snapshot(&launch) {

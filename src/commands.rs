@@ -20,8 +20,14 @@ const COMMANDS: &[CommandInfo] = &[
     },
     CommandInfo {
         name: "chat",
-        arguments: &["--tools", "--jsonl", "[<id>]"],
-        summary: "Start or resume a persistent interactive chat; shell access requires --tools.",
+        arguments: &[
+            "new [--tools] [--jsonl]",
+            "list [--json]",
+            "resume <id> [--tools] [--jsonl]",
+            "clear <id>",
+            "export <id> [--jsonl]",
+        ],
+        summary: "Create, resume, list, clear, or export a persistent chat.",
         status: "implemented",
     },
     CommandInfo {

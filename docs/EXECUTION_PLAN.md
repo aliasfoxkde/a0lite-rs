@@ -10,9 +10,9 @@ One Rust runtime serves the native CLI, local API, MCP, ACP, and later GUI clien
 
 - Native commands: `--version`, `help`, `status`, `models`, stateless `ask`, persistent `chat`, and `pipe --check`.
 - `chat` and bare `caffeine` start an interactive session; `caffeine chat <id>` resumes it. Messages are stored as bounded JSONL with atomic replacement and restrictive Unix permissions. Shell access requires the per-invocation `--tools` grant.
-- Chat list/clear/export, cancellation, concurrent session locking, general Python command registry, API/MCP/ACP, and executable plugin system remain incomplete.
-- Phase 1 is merged to `main` in `db366ed`. The current `native-chat-sessions` branch implements phase 2 create/resume and multi-turn persistence; this slice is awaiting managed verification and review.
-- The local `caffeine` install still points to the verified phase 1 binary at `~/.local/share/caffeine-cli/releases/local-57c9069/`; `caffeine-previous` retains the prior binary. Python `a0lite` was not replaced.
+- Cancellation, concurrent session locking, general Python command registry, API/MCP/ACP, and executable plugin system remain incomplete.
+- Phase 1 is merged in `db366ed`; phase 2 chat create/resume is merged in `7f6c739`. The `native-chat-management` branch adds list/clear/export and corruption recovery; local Harness validation passed 34 library and 14 process/parity tests plus format and Clippy.
+- The local `caffeine` install points to the verified chat-management binary at `~/.local/share/caffeine-cli/releases/local-chat-management-20261218/`; `caffeine-prior-chat` and `caffeine-prior-local` retain earlier local builds, while `caffeine-previous` retains the official release binary. Python `a0lite` was not replaced.
 - Existing checks and release facts are maintained in [QUALITY_PLAN.md](QUALITY_PLAN.md). Re-read CI and GitHub state before release actions.
 
 ## Phase 0 — Land the verified baseline
@@ -21,7 +21,7 @@ One Rust runtime serves the native CLI, local API, MCP, ACP, and later GUI clien
 
 - [x] Confirm PR #18 still targets the intended base and its head matches the reviewed source.
 - [x] Require green Rust, Python 3.12/3.13, CodeQL, dependency review, and workflow lint checks.
-- [ ] Merge the security/release baseline; preserve the current public release and installed Python command.
+- [x] Merge the security/release baseline; preserve the current public release and installed Python command.
 - [ ] Build the next release as a draft from the merged source; inspect Linux binary, DEB, Windows, macOS, checksums, notes, and provenance before publishing.
 - [x] Verify installed `caffeine` uses the new binary and the prior binary remains available as `caffeine-previous`; leave `a0lite` and its state untouched.
 
@@ -50,9 +50,10 @@ An explicitly granted `caffeine ask --tools ...` can complete a provider → ter
 ### Tasks
 
 - [x] Create per-chat storage under `CAFFEINE_HOME` with atomic writes, restrictive Unix permissions, bounded JSONL records, and corruption checks.
-- [x] Add interactive chat create/resume by stable ID with human and JSONL modes; list, clear, and export commands remain pending.
+- [x] Add interactive chat create/resume by stable ID with human and JSONL modes.
+- [x] Add chat list, clear, and export commands with stable IDs and bounded outputs.
 - [x] Persist system/user/assistant/tool messages without credentials, hidden reasoning, or environment values; provider/model/timestamp/usage metadata is pending.
-- [x] Verify bare native startup, two turns in one chat, persisted transcript, resume history sent to the provider, permissions, formatting, tests, and Clippy through backend-fixed Harness.
+- [x] Verify bare native startup, cross-process resume, persisted transcript, chat listing/export/clear, corrupted-history deletion, permissions, formatting, tests, and Clippy through backend-fixed Harness.
 - [ ] Add cancellation and shutdown handling; persist a consistent incomplete-turn state and report whether a tool may still be running.
 - [ ] Implement session-local settings snapshots, isolated-chat overrides, and safe concurrent session access.
 - [ ] Port command aliases and argument normalization from the Python registry; preserve output shape where AI automation depends on it.
