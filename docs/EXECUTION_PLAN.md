@@ -68,7 +68,7 @@ Chats survive restart, remain isolated, recover predictably from interruption/co
 
 ### Tasks
 
-- [ ] Inventory each of the 34 Python command names, aliases, options, plugin ownership, side effects, and error cases in a machine-readable parity matrix.
+- [~] Snapshot all 35 default Python command names, aliases, options, owners, and current Rust mappings in [COMMAND_PARITY.json](COMMAND_PARITY.json). Side effects, error contracts, and differential fixtures remain to be reviewed command by command.
 - [ ] Port the registry and dispatcher before command implementations so unsupported and available commands are accurately discoverable.
 - [x] Port core JSON config inspection and personal-layer `set`/`forget` with JSON Pointer, redaction, file locking, bounded atomic writes, and isolated process tests.
 - [ ] Port remaining core operational commands: model/provider selection, skills, files/context, terminal management, and diagnostics.
