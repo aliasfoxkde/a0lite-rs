@@ -12,6 +12,7 @@ Own the repository quality plan, audit records, and project guidance that does n
 - `AI_WORKFLOW.md` owns the repeatable agent change and verification sequence.
 - `QUALITY_PLAN.md` tracks audit findings, quality targets, work status, and phase acceptance gates.
 - `UPSTREAM_AUDIT.md` records reviewed changes from the original A0 Lite source and their Rust port/defer decisions.
+- `SECURITY_MODEL.md` owns the shipped runtime boundaries, repository controls, and known security limits.
 
 ## Local Contracts
 
