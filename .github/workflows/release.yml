@@ -126,7 +126,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="Prototype release. Assets: Linux x86_64 binary and Debian package, Windows x86_64 executable, macOS Intel and Apple Silicon binaries, and SHA-256 checksums. No machine-specific Amortyx wrapper is included. Native \`ask\` streams a single provider response; tool execution, chat history, full Python parity, and platform signing/notarization remain incomplete. Review all assets, re-enable immutable releases, then publish this draft. See README and SECURITY.md for setup and limitations."
+          notes="Prototype release. Assets: Linux x86_64 binary and Debian package, Windows x86_64 executable, macOS Intel and Apple Silicon binaries, and SHA-256 checksums. No machine-specific Amortyx wrapper is included. Native \`ask\` streams a single provider response; unsupported commands return explicit errors and never hand off to Python. Tool execution, chat history, full Python parity, and platform signing/notarization remain incomplete. Review all assets, re-enable immutable releases, then publish this draft. See README and SECURITY.md for setup and limitations."
           gh release create "$GITHUB_REF_NAME" dist/* \
             --title "$GITHUB_REF_NAME" \
             --notes "$notes" \

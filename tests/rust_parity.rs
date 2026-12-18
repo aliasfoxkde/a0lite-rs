@@ -82,7 +82,7 @@ fn help_json_lists_only_supported_commands_and_states_limits()
     assert_eq!(document["name"], "caffeine");
     assert_eq!(document["status"], "prototype");
     let commands = document["commands"].as_array().unwrap();
-    assert_eq!(commands.len(), 4);
+    assert_eq!(commands.len(), 5);
     assert!(
         commands
             .iter()
@@ -97,7 +97,8 @@ fn help_json_lists_only_supported_commands_and_states_limits()
             .unwrap()
             .iter()
             .any(|option| option["name"] == "--session=<id>"
-                && option["behavior"] == "Parsed only; session forwarding is not implemented.")
+                && option["behavior"]
+                    == "Rejected with an explicit error; session routing is not implemented.")
     );
     Ok(())
 }
@@ -319,26 +320,23 @@ fn models_command_uses_the_native_snapshot_and_process_environment_precedence()
 
 #[cfg(unix)]
 #[test]
-fn interactive_start_uses_the_installed_compatibility_runtime()
+fn bare_start_reports_missing_native_interactive_support_without_fallback()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::os::unix::fs::PermissionsExt;
 
     let home = TempHome(std::env::temp_dir().join(format!(
-        "caffeine-compat-launch-{}-{}",
+        "caffeine-no-fallback-{}-{}",
         std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()
     )));
     let bin = home.0.join("bin");
     std::fs::create_dir_all(&bin)?;
-    let compatibility = bin.join("a0lite");
+    let python_runtime = bin.join("a0lite");
     std::fs::write(
-        &compatibility,
-        "#!/bin/sh\nprintf 'compatibility-runtime-started\\n'\nprintf 'argument-count=%s\\n' \"$#\"\nfor argument do printf 'argument=%s\\n' \"$argument\"; done\nexit 23\n",
+        &python_runtime,
+        "#!/bin/sh\nprintf 'unexpected fallback\\n'\n",
     )?;
-    std::fs::set_permissions(&compatibility, std::fs::Permissions::from_mode(0o755))?;
+    std::fs::set_permissions(&python_runtime, std::fs::Permissions::from_mode(0o755))?;
 
     let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
         .env("PATH", &bin)
@@ -347,160 +345,128 @@ fn interactive_start_uses_the_installed_compatibility_runtime()
         .current_dir(&home.0)
         .output()?;
 
-    assert_eq!(output.status.code(), Some(23));
-    assert_eq!(
-        output.stdout,
-        b"compatibility-runtime-started\nargument-count=1\nargument=--isolated\n"
-    );
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Error[interactive_not_implemented]"));
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("unexpected fallback"));
     Ok(())
 }
 
-#[cfg(unix)]
 #[test]
-fn unsupported_commands_keep_their_arguments_in_compatibility_mode()
--> Result<(), Box<dyn std::error::Error>> {
-    use std::os::unix::fs::PermissionsExt;
-
+fn unsupported_commands_fail_with_a_stable_error_code() -> Result<(), Box<dyn std::error::Error>> {
     let home = TempHome(std::env::temp_dir().join(format!(
-        "caffeine-compat-command-{}-{}",
+        "caffeine-unsupported-command-{}-{}",
         std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()
     )));
-    let bin = home.0.join("bin");
-    std::fs::create_dir_all(&bin)?;
-    let compatibility = bin.join("a0lite");
-    std::fs::write(
-        &compatibility,
-        "#!/bin/sh\nfor argument do printf 'argument=%s\\n' \"$argument\"; done\nexit 23\n",
-    )?;
-    std::fs::set_permissions(&compatibility, std::fs::Permissions::from_mode(0o755))?;
+    std::fs::create_dir_all(&home.0)?;
 
     let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
         .args(["model", "fixture-model"])
-        .env("PATH", &bin)
         .env("HOME", &home.0)
         .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
         .current_dir(&home.0)
         .output()?;
 
-    assert_eq!(output.status.code(), Some(23));
-    assert_eq!(output.stdout, b"argument=model\nargument=fixture-model\n");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Error[unsupported_command]"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("caffeine help --json"));
     Ok(())
 }
 
-#[cfg(unix)]
 #[test]
-fn models_command_forwards_nonlocal_session_targets() -> Result<(), Box<dyn std::error::Error>> {
-    use std::os::unix::fs::PermissionsExt;
-
+fn status_json_reports_supported_and_unavailable_capabilities()
+-> Result<(), Box<dyn std::error::Error>> {
     let home = TempHome(std::env::temp_dir().join(format!(
-        "caffeine-models-session-{}-{}",
+        "caffeine-status-{}-{}",
         std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()
     )));
-    let bin = home.0.join("bin");
-    std::fs::create_dir_all(&bin)?;
-    let compatibility = bin.join("a0lite");
-    std::fs::write(
-        &compatibility,
-        "#!/bin/sh\nfor argument do printf 'argument=%s\\n' \"$argument\"; done\nexit 23\n",
-    )?;
-    std::fs::set_permissions(&compatibility, std::fs::Permissions::from_mode(0o755))?;
+    std::fs::create_dir_all(&home.0)?;
+    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["status", "--json"])
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
+        .current_dir(&home.0)
+        .output()?;
 
+    assert!(output.status.success());
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(value["runtime_status"], "ready");
+    assert_eq!(value["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(value["product_status"], "prototype");
+    assert_eq!(value["capabilities"]["one_shot_chat"], true);
+    assert_eq!(value["capabilities"]["interactive_chat"], false);
+    assert_eq!(value["capabilities"]["tool_execution"], false);
+    assert_eq!(value["capabilities"]["process_handoff"], false);
+    Ok(())
+}
+
+#[test]
+fn ask_jsonl_reports_missing_credentials_as_a_machine_error_event()
+-> Result<(), Box<dyn std::error::Error>> {
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-ask-error-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()
+    )));
+    let config = home.0.join(".caffeine-cli/config/.a0lite");
+    std::fs::create_dir_all(&config)?;
+    std::fs::write(
+        config.join("config.json"),
+        r#"{"provider":"fixture","model":"test-model","providers":{"fixture":{"url":"http://127.0.0.1:1/v1","key":"$MISSING_FIXTURE_KEY"}}}"#,
+    )?;
+    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["ask", "--jsonl", "hello"])
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
+        .env_remove("MISSING_FIXTURE_KEY")
+        .current_dir(&home.0)
+        .output()?;
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stderr.is_empty());
+    let event: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(event["type"], "error");
+    assert_eq!(event["code"], "missing_credential");
+    assert_eq!(event["retryable"], false);
+    assert!(
+        event["message"]
+            .as_str()
+            .unwrap()
+            .contains("MISSING_FIXTURE_KEY")
+    );
+    Ok(())
+}
+
+#[test]
+fn session_routing_fails_explicitly() -> Result<(), Box<dyn std::error::Error>> {
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-session-routing-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()
+    )));
+    std::fs::create_dir_all(&home.0)?;
     let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
         .args(["--session=existing", "models", "--json"])
-        .env("PATH", &bin)
         .env("HOME", &home.0)
         .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
         .current_dir(&home.0)
         .output()?;
 
-    assert_eq!(output.status.code(), Some(23));
-    assert_eq!(
-        output.stdout,
-        b"argument=--session=existing\nargument=models\nargument=--json\n"
-    );
-    Ok(())
-}
-
-#[cfg(unix)]
-#[test]
-fn interactive_start_reports_a_missing_compatibility_runtime()
--> Result<(), Box<dyn std::error::Error>> {
-    let home = TempHome(std::env::temp_dir().join(format!(
-        "caffeine-compat-missing-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-    )));
-    let empty_path = home.0.join("empty-path");
-    std::fs::create_dir_all(&empty_path)?;
-
-    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
-        .env("PATH", &empty_path)
-        .env("HOME", &home.0)
-        .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
-        .current_dir(&home.0)
-        .output()?;
-
-    assert_eq!(output.status.code(), Some(127));
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
     assert!(
-        String::from_utf8_lossy(&output.stderr)
-            .contains("Could not start the A0 Lite compatibility runtime")
+        String::from_utf8_lossy(&output.stderr).contains("Error[session_routing_not_implemented]")
     );
     Ok(())
 }
 
 #[cfg(unix)]
 #[test]
-fn amortyx_compatibility_mode_uses_the_credential_aware_launcher()
--> Result<(), Box<dyn std::error::Error>> {
-    use std::os::unix::fs::PermissionsExt;
-
-    let home = TempHome(std::env::temp_dir().join(format!(
-        "caffeine-amortyx-compat-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-    )));
-    let bin = home.0.join("bin");
-    std::fs::create_dir_all(&bin)?;
-    let compatibility = bin.join("a0lite-amortyx");
-    std::fs::write(
-        &compatibility,
-        "#!/bin/sh\nprintf 'amortyx-runtime-started\\n'\nprintf 'argument-count=%s\\n' \"$#\"\nfor argument do printf 'argument=%s\\n' \"$argument\"; done\nexit 23\n",
-    )?;
-    std::fs::set_permissions(&compatibility, std::fs::Permissions::from_mode(0o755))?;
-
-    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
-        .env("PATH", &bin)
-        .env("HOME", &home.0)
-        .env("CAFFEINE_HOME", home.0.join(".caffeine-amortyx"))
-        .env("CAFFEINE_COMPAT_PROVIDER", "amortyx")
-        .current_dir(&home.0)
-        .output()?;
-
-    assert_eq!(output.status.code(), Some(23));
-    assert_eq!(
-        output.stdout,
-        b"amortyx-runtime-started\nargument-count=1\nargument=--isolated\n"
-    );
-    Ok(())
-}
-
-#[cfg(unix)]
-#[test]
-fn amortyx_wrapper_marks_the_credential_aware_handoff() -> Result<(), Box<dyn std::error::Error>> {
+fn local_amortyx_wrapper_sets_provider_and_isolated_state() -> Result<(), Box<dyn std::error::Error>>
+{
     use std::os::unix::fs::PermissionsExt;
 
     let home = TempHome(std::env::temp_dir().join(format!(
@@ -526,12 +492,13 @@ fn amortyx_wrapper_marks_the_credential_aware_handoff() -> Result<(), Box<dyn st
         .env("PATH", &bin)
         .env("HOME", &home.0)
         .env("CAFFEINE_AMORTYX_HOME", home.0.join("isolated-amortyx"))
+        .env_remove("CAFFEINE_COMPAT_PROVIDER")
         .output()?;
 
     assert!(output.status.success());
     assert_eq!(
         output.stdout,
-        b"provider=amortyx\nargument=--config={\"provider\":\"amortyx\",\"model\":\"amortyx-agent\"}\nargument=pipe\nargument=--check\n"
+        b"provider=unset\nargument=--config={\"provider\":\"amortyx\",\"model\":\"amortyx-agent\"}\nargument=pipe\nargument=--check\n"
     );
     Ok(())
 }

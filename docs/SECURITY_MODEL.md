@@ -7,7 +7,7 @@ This document describes shipped boundaries separately from design goals. The Rus
 - Provider settings are loaded into a process-local snapshot. Inherited environment variables override `.env` values. Values are not printed by `models`; provider errors redact configured keys and headers.
 - Native model discovery is read-only and limited to the configured OpenAI-compatible chat API. It does not execute tools or persist conversations.
 - Project config and instruction files are included only when the project trust snapshot allows them. Plugin manifests are parsed as bounded data; Rust does not execute plugins.
-- The compatibility bridge starts the installed Python runtime. That runtime can execute terminal tools and Python extensions; treat it as a fully capable local agent and only run it in workspaces and with credentials you trust.
+- The retained Python reference can execute terminal tools and Python extensions when invoked directly as `a0lite`; it is not launched by the Caffeine binary. Treat it as a fully capable local agent and only run it in workspaces and with credentials you trust.
 - Remote API, MCP and ACP servers are not shipped. Do not expose an unauthenticated service.
 - CI uses read-only contents permissions. Only the tagged release workflow writes draft release artifacts. Actions are pinned to commit hashes.
 - GitHub private vulnerability reporting, Dependabot security updates, secret scanning, push protection and the `Safeguards` ruleset are enabled. CodeQL CI uses v4 and its first successful scan is pending. The repository-level immutable-release setting is disabled while the next draft is prepared. Existing releases remain individually immutable, so their legacy wrapper asset cannot be removed without deleting the whole release and retiring its tag; release notes now warn users about that setup-specific asset. The release workflow stages a draft with every target and checksum; re-enable release immutability before publishing it. Re-check repository settings when changing workflows or rules.
@@ -31,4 +31,4 @@ Cargo dependencies are locked. Review dependency alerts and CodeQL findings befo
 - Agent turns, native terminal tools, native plugin execution, local API/MCP/ACP, and remote authentication are incomplete.
 - The Linux binary dynamically links to glibc and libgcc. Other platforms have not been validated yet.
 - Release binaries are prototypes and are not signed with a separate project-controlled signing key.
-- The Python compatibility runtime has a broader capability surface than the Rust prototype; this project does not sandbox it.
+- The separately invoked Python reference has a broader capability surface than the Rust prototype; this project does not sandbox it, and Caffeine never starts it.

@@ -1,6 +1,84 @@
-use std::ffi::OsString;
 use std::io::{self, Write};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
+
+#[derive(Clone, Copy)]
+enum ErrorOutput {
+    Human,
+    Json,
+    JsonLines,
+}
+
+fn fail(code: &str, message: &str, retryable: bool, output: ErrorOutput, status: u8) -> ExitCode {
+    match output {
+        ErrorOutput::Human => eprintln!("Error[{code}]: {message}"),
+        ErrorOutput::Json => println!(
+            "{}",
+            serde_json::json!({"error":{"code":code,"message":message,"retryable":retryable}})
+        ),
+        ErrorOutput::JsonLines => println!(
+            "{}",
+            serde_json::json!({"type":"error","code":code,"message":message,"retryable":retryable})
+        ),
+    }
+    ExitCode::from(status)
+}
+
+fn provider_failure(error: caffeine_cli::provider::ProviderError, output: ErrorOutput) -> ExitCode {
+    let retryable = error.kind == caffeine_cli::provider::FailureKind::Retryable;
+    fail(
+        if retryable {
+            "provider_retryable"
+        } else {
+            "provider_error"
+        },
+        &error.message,
+        retryable,
+        output,
+        1,
+    )
+}
+
+fn missing_credential<'a>(
+    provider: &'a caffeine_cli::provider::Provider,
+    snapshot: &caffeine_cli::config::Snapshot,
+) -> Option<&'a str> {
+    provider
+        .key
+        .strip_prefix('$')
+        .filter(|name| snapshot.environment.get(*name).is_none_or(String::is_empty))
+}
+
+fn status(json: bool) -> ExitCode {
+    let value = serde_json::json!({
+        "runtime": "caffeine",
+        "version": env!("CARGO_PKG_VERSION"),
+        "runtime_status": "ready",
+        "product_status": "prototype",
+        "commands": ["ask", "help", "models", "pipe", "status"],
+        "capabilities": {
+            "one_shot_chat": true,
+            "interactive_chat": false,
+            "tool_execution": false,
+            "chat_history": false,
+            "session_routing": false,
+            "api": false,
+            "mcp": false,
+            "acp": false,
+            "plugin_execution": false,
+            "process_handoff": false
+        }
+    });
+    if json {
+        println!("{value}");
+    } else {
+        println!("Caffeine runtime: ready (prototype)");
+        println!("Native commands: ask, help, models, pipe, status");
+        println!(
+            "Interactive turns, tools, history, sessions, API/MCP/ACP, and plugin execution are unavailable."
+        );
+    }
+    ExitCode::SUCCESS
+}
 
 fn load_snapshot(
     launch: &caffeine_cli::cli::Launch,
@@ -20,32 +98,28 @@ fn load_snapshot(
 }
 
 fn list_models(snapshot: &caffeine_cli::config::Snapshot, json: bool) -> ExitCode {
+    let error_output = if json {
+        ErrorOutput::Json
+    } else {
+        ErrorOutput::Human
+    };
     let settings = serde_json::Value::Object(snapshot.settings.clone());
     let provider = match caffeine_cli::provider::current(&settings) {
         Ok(provider) => provider,
-        Err(error) => {
-            eprintln!("Error: {error}");
-            return ExitCode::FAILURE;
-        }
+        Err(error) => return provider_failure(error, error_output),
     };
-    let amortyx_compatibility = std::env::var_os("CAFFEINE_COMPAT_PROVIDER").as_deref()
-        == Some(std::ffi::OsStr::new("amortyx"));
-    let missing_amortyx_key = provider
-        .key
-        .strip_prefix('$')
-        .is_some_and(|name| snapshot.environment.get(name).is_none_or(String::is_empty));
-    if amortyx_compatibility && missing_amortyx_key {
-        eprintln!(
-            "Error: native Amortyx model discovery needs the key in Caffeine's process environment; run caffeine-amortyx without a command to use the credential-aware compatibility runtime."
+    if let Some(variable) = missing_credential(&provider, snapshot) {
+        return fail(
+            "missing_credential",
+            &format!("set the configured provider credential variable `{variable}`"),
+            false,
+            error_output,
+            1,
         );
-        return ExitCode::FAILURE;
     }
     let models = match provider.models(&snapshot.environment) {
         Ok(models) => models,
-        Err(error) => {
-            eprintln!("Error: {error}");
-            return ExitCode::FAILURE;
-        }
+        Err(error) => return provider_failure(error, error_output),
     };
     if json {
         println!(
@@ -66,33 +140,43 @@ fn ask(snapshot: &caffeine_cli::config::Snapshot, args: &[String]) -> ExitCode {
     } else {
         (false, args)
     };
+    let error_output = if jsonl {
+        ErrorOutput::JsonLines
+    } else {
+        ErrorOutput::Human
+    };
     if words.is_empty() || words.iter().any(|word| word == "--jsonl") {
-        eprintln!("Usage: caffeine ask [--jsonl] <text...>");
-        return ExitCode::from(2);
+        return fail(
+            "invalid_arguments",
+            "usage: caffeine ask [--jsonl] <text...>",
+            false,
+            error_output,
+            2,
+        );
     }
     let input = words.join(" ");
     let cwd = match std::env::current_dir() {
         Ok(cwd) => cwd,
-        Err(error) => {
-            eprintln!("Error: {error}");
-            return ExitCode::FAILURE;
-        }
+        Err(error) => return fail("runtime_error", &error.to_string(), false, error_output, 1),
     };
     let prompt = match caffeine_cli::agent::system_prompt(snapshot, &cwd) {
         Ok(prompt) => prompt,
-        Err(error) => {
-            eprintln!("Error: {error}");
-            return ExitCode::FAILURE;
-        }
+        Err(error) => return fail("prompt_error", &error, false, error_output, 1),
     };
     let settings = serde_json::Value::Object(snapshot.settings.clone());
     let (provider, model) = match caffeine_cli::provider::selected(&settings) {
         Ok(selected) => selected,
-        Err(error) => {
-            eprintln!("Error: {error}");
-            return ExitCode::FAILURE;
-        }
+        Err(error) => return provider_failure(error, error_output),
     };
+    if let Some(variable) = missing_credential(&provider, snapshot) {
+        return fail(
+            "missing_credential",
+            &format!("set the configured provider credential variable `{variable}`"),
+            false,
+            error_output,
+            1,
+        );
+    }
     let mut stdout = io::stdout().lock();
     let result = caffeine_cli::agent::run_turn(
         &provider,
@@ -127,46 +211,12 @@ fn ask(snapshot: &caffeine_cli::config::Snapshot, args: &[String]) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Err(error) => {
-            eprintln!("Error: {error}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn compatibility_runtime(args: &[OsString], isolated: bool) -> ExitCode {
-    eprintln!(
-        "Caffeine's native agent runtime is still being ported; starting the installed A0 Lite compatibility runtime."
-    );
-    let (runtime, label) = if std::env::var_os("CAFFEINE_COMPAT_PROVIDER").as_deref()
-        == Some(std::ffi::OsStr::new("amortyx"))
-    {
-        ("a0lite-amortyx", "Amortyx compatibility runtime")
-    } else {
-        ("a0lite", "A0 Lite compatibility runtime")
-    };
-    let mut command = Command::new(runtime);
-    if isolated {
-        command.arg("--isolated");
-    }
-    match command.args(args).status() {
-        Ok(status) => status
-            .code()
-            .map(|code| ExitCode::from(code.clamp(0, 255) as u8))
-            .unwrap_or(ExitCode::FAILURE),
-        Err(error) => {
-            eprintln!("Could not start the {label} (`{runtime}`): {error}");
-            ExitCode::from(127)
-        }
+        Err(error) => provider_failure(error, error_output),
     }
 }
 
 fn main() -> ExitCode {
-    let original_args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let args: Vec<String> = original_args
-        .iter()
-        .map(|argument| argument.to_string_lossy().into_owned())
-        .collect();
+    let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() == 1 && args[0] == "--version" {
         println!("caffeine {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
@@ -175,12 +225,39 @@ fn main() -> ExitCode {
     let launch = match caffeine_cli::cli::parse_args(args) {
         Ok(launch) => launch,
         Err(error) => {
-            eprintln!("Error: {error}");
-            return ExitCode::FAILURE;
+            return fail("invalid_arguments", &error, false, ErrorOutput::Human, 2);
         }
     };
     if launch.command.is_empty() {
-        return compatibility_runtime(&original_args, true);
+        return fail(
+            "interactive_not_implemented",
+            "interactive agent turns are not implemented yet; use `caffeine ask <text>` or `caffeine help`",
+            false,
+            ErrorOutput::Human,
+            2,
+        );
+    }
+    if launch.isolated {
+        return fail(
+            "isolated_sessions_not_implemented",
+            "isolated chat state is not implemented in the native runtime",
+            false,
+            ErrorOutput::Human,
+            2,
+        );
+    }
+    if launch
+        .session
+        .as_deref()
+        .is_some_and(|session| !session.is_empty())
+    {
+        return fail(
+            "session_routing_not_implemented",
+            "session routing is not implemented in the native runtime",
+            false,
+            ErrorOutput::Human,
+            2,
+        );
     }
 
     if launch
@@ -192,8 +269,13 @@ fn main() -> ExitCode {
             [_, option] if option == "--json" => true,
             [_] => false,
             _ => {
-                eprintln!("Usage: caffeine help [--json]");
-                return ExitCode::from(2);
+                return fail(
+                    "invalid_arguments",
+                    "usage: caffeine help [--json]",
+                    false,
+                    ErrorOutput::Human,
+                    2,
+                );
             }
         };
         match caffeine_cli::commands::render(json) {
@@ -202,8 +284,13 @@ fn main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             Err(error) => {
-                eprintln!("Error: {error}");
-                return ExitCode::FAILURE;
+                return fail(
+                    "runtime_error",
+                    &error.to_string(),
+                    false,
+                    ErrorOutput::Human,
+                    1,
+                );
             }
         }
     }
@@ -215,8 +302,13 @@ fn main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             Err(error) => {
-                eprintln!("Error: {error}");
-                return ExitCode::FAILURE;
+                return fail(
+                    "runtime_error",
+                    &error.to_string(),
+                    false,
+                    ErrorOutput::Human,
+                    1,
+                );
             }
         }
     }
@@ -229,39 +321,77 @@ fn main() -> ExitCode {
         .command
         .first()
         .is_some_and(|command| command == "ask");
+    let status_command = launch
+        .command
+        .first()
+        .is_some_and(|command| command == "status");
     let models_json = match launch.command.as_slice() {
         [command] if command == "models" => false,
         [command, option] if command == "models" && option == "--json" => true,
         _ => {
             if models_command {
-                eprintln!("Usage: caffeine models [--json]");
-                return ExitCode::from(2);
+                return fail(
+                    "invalid_arguments",
+                    "usage: caffeine models [--json]",
+                    false,
+                    ErrorOutput::Human,
+                    2,
+                );
             }
             false
         }
     };
     let pipe_check = launch.command == ["pipe", "--check"];
-    if !models_command && !ask_command && !pipe_check {
-        return compatibility_runtime(&original_args, false);
+    let status_json = match launch.command.as_slice() {
+        [command] if command == "status" => false,
+        [command, option] if command == "status" && option == "--json" => true,
+        _ => {
+            if status_command {
+                return fail(
+                    "invalid_arguments",
+                    "usage: caffeine status [--json]",
+                    false,
+                    ErrorOutput::Human,
+                    2,
+                );
+            }
+            false
+        }
+    };
+    if !models_command && !ask_command && !pipe_check && !status_command {
+        return fail(
+            "unsupported_command",
+            "this command is not available in the native runtime; run `caffeine help --json` to inspect supported commands",
+            false,
+            ErrorOutput::Human,
+            2,
+        );
     }
 
-    let inherited_session = std::env::var("A0LITE_SESSION").ok();
-    let local_session = caffeine_cli::cli::targets_local_session(
-        launch.session.as_deref(),
-        inherited_session.as_deref(),
-    );
-    if (models_command || ask_command) && !local_session {
-        return compatibility_runtime(&original_args, false);
+    if launch.config.is_some() && !models_command && !ask_command {
+        return fail(
+            "unsupported_launch_option",
+            "--config overrides are currently supported only by `ask` and `models`",
+            false,
+            ErrorOutput::Human,
+            2,
+        );
+    }
+
+    if status_command {
+        return status(status_json);
     }
 
     if ask_command {
+        let error_output = if launch.command.get(1).is_some_and(|arg| arg == "--jsonl") {
+            ErrorOutput::JsonLines
+        } else {
+            ErrorOutput::Human
+        };
         return ask(
             &match load_snapshot(&launch) {
                 Ok(snapshot) => snapshot,
-                Err(error) => {
-                    eprintln!("Error: {error}");
-                    return ExitCode::FAILURE;
-                }
+                Err(error) => return fail("config_error", &error, false, error_output, 1),
             },
             &launch.command[1..],
         );
@@ -270,18 +400,33 @@ fn main() -> ExitCode {
     let snapshot = match load_snapshot(&launch) {
         Ok(config) => config,
         Err(error) => {
-            eprintln!("Error: {error}");
-            return ExitCode::FAILURE;
+            return fail(
+                "config_error",
+                &error,
+                false,
+                if models_json {
+                    ErrorOutput::Json
+                } else {
+                    ErrorOutput::Human
+                },
+                1,
+            );
         }
     };
     if models_command {
         return list_models(&snapshot, models_json);
     }
 
-    if pipe_check && local_session {
+    if pipe_check {
         println!("a0lite pipe 1");
         return ExitCode::SUCCESS;
     }
 
-    compatibility_runtime(&original_args, false)
+    fail(
+        "unsupported_command",
+        "this command is not available in the native runtime",
+        false,
+        ErrorOutput::Human,
+        2,
+    )
 }

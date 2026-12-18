@@ -4,21 +4,21 @@ Caffeine-cli is a Rust agent runtime in development. The retained Python A0 Lite
 
 ## Current release
 
-The [official release page](https://github.com/aliasfoxkde/caffeine-cli/releases) contains Linux x86_64 prototype releases. Download `caffeine-linux-x86_64` and `SHA256SUMS` from the newest `v0.1.0.<commit-hash>` release. Verify that binary with `grep 'caffeine-linux-x86_64$' SHA256SUMS | sha256sum --check -` before installing it. Native Rust paths include `caffeine --version`, bounded help, launch validation, `caffeine models [--json]` for configured OpenAI-compatible providers, one-shot `caffeine ask [--jsonl] <text>`, and `caffeine pipe --check`. `ask` streams one response and does not run tools or save chat history. Bare `caffeine` starts the installed `a0lite` compatibility runtime in an isolated chat; commands not yet ported to Rust are forwarded to that runtime. The compatibility path requires A0 Lite to be installed and still uses its configuration and chat store. It keeps the CLI usable during the port, but is not Rust feature parity.
+The [official release page](https://github.com/aliasfoxkde/caffeine-cli/releases) contains earlier Linux x86_64 prototypes. The latest published binary predates removal of the Python handoff and still forwards unsupported commands to an installed `a0lite`; it does not match the current Rust source. The next release draft will be built from the updated source. Current native commands are `caffeine --version`, bounded help, `caffeine status [--json]`, `caffeine models [--json]`, one-shot `caffeine ask [--jsonl] <text>`, and `caffeine pipe --check`. `ask` streams one response and does not run tools or save chat history. Unsupported commands return a stable error; they are never silently handed to Python.
 
-Verify the downloaded assets and install both commands on `PATH`:
+Verify the downloaded binary and install it on `PATH`:
 
 ```sh
 grep 'caffeine-linux-x86_64$' SHA256SUMS | sha256sum --check -
 install -m 0755 caffeine-linux-x86_64 ~/.local/bin/caffeine
 caffeine --version
 caffeine pipe --check
-caffeine
+caffeine status --json
 ```
 
-Bare `caffeine` opens an interactive session through the installed A0 Lite compatibility runtime.
+Bare `caffeine` currently returns `interactive_not_implemented`. Use `caffeine ask "..."` for a single native model turn. It does not execute tools or retain chat history.
 
-Native Rust state uses a separate `$HOME/.caffeine-cli` directory. `caffeine models` reads `$CAFFEINE_HOME/config/.a0lite/config.json` and its `.env`; process environment values take precedence. The Amortyx wrapper keeps agent work on the credential-aware `a0lite-amortyx` compatibility path until native credential handoff is implemented. Neither launcher replaces `a0lite` or `a0`.
+Native Rust state uses a separate `$HOME/.caffeine-cli` directory. `caffeine models` reads `$CAFFEINE_HOME/config/.a0lite/config.json` and its `.env`; process environment values take precedence. The local `caffeine-amortyx` wrapper selects the Amortyx provider/model and a separate state home. It does not load credentials; configure the provider key through the normal native environment or config path. Neither launcher replaces `a0lite` or `a0`.
 
 ## Build and verify
 

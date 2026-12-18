@@ -12,6 +12,7 @@
 
 - Read root and nearest child `AGENTS.md`; then consult [Project structure](PROJECT_STRUCTURE.md), [AI workflow](AI_WORKFLOW.md), and [Quality plan](QUALITY_PLAN.md).
 - Port one observable contract at a time. Keep isolated Python/Rust differential fixtures next to the process boundary.
+- For cross-language slices, use [Rust Anything](https://github.com/erkamyaman/rust-anything)'s record/diff/gate workflow as an optional developer aid: compare recorded outputs, errors and side effects against Rust, then report unmatched cases. Keep it out of the shipped runtime. Record only synthetic or redacted inputs; do not use its live front-door forwarding as a substitute for a completed native path.
 - Measure before optimizing. Record compiler/toolchain, target, command, input, warm/cold state, repetitions, p50/p95, RSS, binary size and linked libraries.
 - Rust release target: at least 10x faster local dispatch/routing/serialization where measurable, while preserving task success and reliability. Do not attribute remote inference wait to local code.
 - Add a dependency only for a concrete runtime need; pin it in `Cargo.lock`, audit its features and measure release size/runtime linkage.

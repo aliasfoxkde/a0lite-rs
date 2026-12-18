@@ -78,7 +78,7 @@ uv run python -m unittest discover -t . tests
 
 Use backend-fixed profiles `cargo-fmt`, `cargo-test` and `cargo-clippy` for Rust validation. Keep test homes and provider fixtures isolated; never point development at the installed A0 Lite state.
 
-Rust is currently a prototype: native paths support version output, launch validation, bounded help, `models [--json]`, one-shot `ask [--jsonl] <text>`, and `pipe --check`. The ask path streams one model response but has no chat history or tool execution yet. Bare startup and unported commands hand off to installed `a0lite`; local `caffeine-amortyx` routes compatibility calls through credential-aware `a0lite-amortyx`. Compatibility paths share the Python runtime's provider configuration and chat store and are not Rust parity. The native process uses `CAFFEINE_HOME`; its compatibility subprocess inherits `A0LITE_HOME`. See `docs/QUALITY_PLAN.md` for exact status.
+Rust is currently a prototype: native paths support version output, bounded help, `status [--json]`, `models [--json]`, one-shot `ask [--jsonl] <text>`, and `pipe --check`. Unsupported commands fail explicitly with stable error codes; there is no Python runtime handoff. The ask path streams one model response but has no chat history or tool execution yet. The Python implementation remains a test oracle and independent executable. Native state uses `CAFFEINE_HOME`; see `docs/QUALITY_PLAN.md` for exact status.
 
 ## Child DOX index
 

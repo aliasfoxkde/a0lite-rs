@@ -30,6 +30,18 @@ const COMMANDS: &[CommandInfo] = &[
         summary: "Report the pipe protocol version without starting a session.",
         status: "implemented",
     },
+    CommandInfo {
+        name: "status",
+        arguments: &["--json"],
+        summary: "Report implemented and unavailable native capabilities.",
+        status: "implemented",
+    },
+    CommandInfo {
+        name: "status",
+        arguments: &["--json"],
+        summary: "Report implemented and unavailable native capabilities.",
+        status: "implemented",
+    },
 ];
 
 struct OptionInfo {
@@ -48,11 +60,11 @@ const LAUNCH_OPTIONS: &[OptionInfo] = &[
     },
     OptionInfo {
         name: "--isolated",
-        behavior: "Parsed only; isolated chat settings are not implemented.",
+        behavior: "Rejected with an explicit error; isolated chat settings are not implemented.",
     },
     OptionInfo {
         name: "--session=<id>",
-        behavior: "Parsed only; session forwarding is not implemented.",
+        behavior: "Rejected with an explicit error; session routing is not implemented.",
     },
 ];
 
