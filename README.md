@@ -16,7 +16,7 @@ caffeine pipe --check
 caffeine status --json
 ```
 
-Configure a provider in `$CAFFEINE_HOME/config/.a0lite/config.json` and its `.env`, or pass process-local JSON with `--config='<object>'`. Run `caffeine chat` for an interactive session or `caffeine chat --jsonl` for machine-readable events. The session ID is printed to stderr in human mode and included in the initial JSONL event. Resume it with `caffeine chat <id>`. Use `/exit` or `/quit` to leave. `caffeine ask "..."` sends a stateless turn.
+Configure a provider in `$CAFFEINE_HOME/config/.a0lite/config.json` and its `.env`, or pass process-local JSON with `--config='<object>'`. Run `caffeine chat` for an interactive session or `caffeine chat --jsonl` for machine-readable events. The session ID is printed to stderr in human mode and included in the initial JSONL event. Resume it with `caffeine chat <id>` or `caffeine chat resume <id>`. Use `caffeine chat list`, `caffeine chat export <id>`, and `caffeine chat clear <id>` to manage stored history. Use `/exit` or `/quit` to leave. `caffeine ask "..."` sends a stateless turn.
 
 Native Rust state uses a separate `$HOME/.caffeine-cli` directory. `caffeine models` reads `$CAFFEINE_HOME/config/.a0lite/config.json` and its `.env`; process environment values take precedence. The local `caffeine-amortyx` wrapper selects the Amortyx provider/model and a separate state home. It does not load credentials; configure the provider key through the normal native environment or config path. Neither launcher replaces `a0lite` or `a0`.
 

@@ -589,41 +589,63 @@ fn chat_jsonl_persists_turns_and_resume_sends_history() -> Result<(), Box<dyn st
         Ok(requests)
     });
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_caffeine"))
-        .args(["chat", "--jsonl"])
-        .current_dir(&home.0)
-        .env("HOME", &home.0)
-        .env("CAFFEINE_HOME", &state_home)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    child
-        .stdin
-        .take()
-        .expect("piped stdin")
-        .write_all(b"first question\nsecond question\n/exit\n")?;
-    let output = child.wait_with_output()?;
+    fn run_chat(
+        home: &std::path::Path,
+        state: &std::path::Path,
+        args: &[&str],
+        input: &[u8],
+    ) -> std::io::Result<Output> {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+            .args(args)
+            .current_dir(home)
+            .env("HOME", home)
+            .env("CAFFEINE_HOME", state)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        child.stdin.take().expect("piped stdin").write_all(input)?;
+        child.wait_with_output()
+    }
+
+    let first = run_chat(
+        &home.0,
+        &state_home,
+        &["chat", "--jsonl"],
+        b"first question\n/exit\n",
+    )?;
     assert!(
-        output.status.success(),
+        first.status.success(),
         "{}",
-        String::from_utf8_lossy(&output.stderr)
+        String::from_utf8_lossy(&first.stderr)
     );
-    let events = String::from_utf8(output.stdout)?
+    let first_events = String::from_utf8(first.stdout)?
         .lines()
         .map(serde_json::from_str::<serde_json::Value>)
         .collect::<Result<Vec<_>, _>>()?;
-    assert_eq!(
-        events.first().map(|event| event["type"].as_str()),
-        Some(Some("session_started"))
+    let id = first_events[0]["id"]
+        .as_str()
+        .expect("session id")
+        .to_owned();
+    let resumed = run_chat(
+        &home.0,
+        &state_home,
+        &["chat", "--jsonl", &id],
+        b"second question\n/exit\n",
+    )?;
+    assert!(
+        resumed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&resumed.stderr)
     );
-    assert_eq!(
-        events.last().map(|event| event["type"].as_str()),
-        Some(Some("session_ended"))
-    );
-    let id = events[0]["id"].as_str().expect("session id");
+    let resumed_events = String::from_utf8(resumed.stdout)?
+        .lines()
+        .map(serde_json::from_str::<serde_json::Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(resumed_events[0]["id"], id);
+    assert_eq!(resumed_events.last().unwrap()["type"], "session_ended");
     let history =
-        std::fs::read_to_string(state_home.join("chats").join(id).join("messages.jsonl"))?;
+        std::fs::read_to_string(state_home.join("chats").join(&id).join("messages.jsonl"))?;
     assert!(history.contains("first question"));
     assert!(history.contains("second answer"));
     let requests = server.join().expect("fixture server panicked")?;
@@ -640,6 +662,29 @@ fn chat_jsonl_persists_turns_and_resume_sends_history() -> Result<(), Box<dyn st
             .any(|message| message["content"] == "first answer")
     );
     assert_eq!(messages.last().unwrap()["content"], "second question");
+
+    let listed = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["chat", "list", "--json"])
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", &state_home)
+        .output()?;
+    assert!(listed.status.success());
+    let listed: serde_json::Value = serde_json::from_slice(&listed.stdout)?;
+    assert_eq!(listed["chats"][0]["id"], id);
+    let exported = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["chat", "export", &id, "--jsonl"])
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", &state_home)
+        .output()?;
+    assert!(exported.status.success());
+    assert_eq!(String::from_utf8(exported.stdout)?.lines().count(), 5);
+    let cleared = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["chat", "clear", &id])
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", &state_home)
+        .output()?;
+    assert!(cleared.status.success());
+    assert!(caffeine_cli::chat_store::list_chats(&state_home)?.is_empty());
     Ok(())
 }
 

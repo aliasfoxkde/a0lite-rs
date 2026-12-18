@@ -19,6 +19,12 @@ pub struct Chat {
     folder: PathBuf,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatInfo {
+    pub id: String,
+    pub created_at: u64,
+}
+
 impl Chat {
     pub fn create(state_home: &Path, cwd: &Path) -> Result<Self, String> {
         match fs::symlink_metadata(state_home) {
@@ -152,6 +158,94 @@ impl Chat {
     }
 }
 
+pub fn list_chats(state_home: &Path) -> Result<Vec<ChatInfo>, String> {
+    match fs::symlink_metadata(state_home) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("{}: {error}", state_home.display())),
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            return Err("CAFFEINE_HOME must be a real directory, not a symlink".to_owned());
+        }
+        Ok(_) => {}
+    }
+    let root = chat_root(state_home)?;
+    match fs::symlink_metadata(&root) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("{}: {error}", root.display())),
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            return Err("chat storage root must be a real directory".to_owned());
+        }
+        Ok(_) => {}
+    }
+    let mut chats = Vec::new();
+    for entry in fs::read_dir(&root).map_err(|error| format!("{}: {error}", root.display()))? {
+        let entry = entry.map_err(|error| format!("{}: {error}", root.display()))?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !valid_id(&name) {
+            return Err(format!("invalid chat entry in {}", root.display()));
+        }
+        let folder = entry.path();
+        let metadata = fs::symlink_metadata(&folder)
+            .map_err(|error| format!("{}: {error}", folder.display()))?;
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err(format!(
+                "{} must be a real chat directory",
+                folder.display()
+            ));
+        }
+        let metadata_path = folder.join("meta.json");
+        let data = read_limited(&metadata_path)?;
+        let value: Value = serde_json::from_slice(&data)
+            .map_err(|error| format!("invalid chat metadata: {error}"))?;
+        if value.get("version").and_then(Value::as_u64) != Some(1)
+            || value.get("id").and_then(Value::as_str) != Some(name.as_str())
+        {
+            return Err(format!("chat metadata does not match its ID: {name}"));
+        }
+        let created_at = value
+            .get("created_at")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| format!("chat metadata has no valid creation time: {name}"))?;
+        chats.push(ChatInfo {
+            id: name,
+            created_at,
+        });
+    }
+    chats.sort_by(|left, right| {
+        right
+            .created_at
+            .cmp(&left.created_at)
+            .then_with(|| right.id.cmp(&left.id))
+    });
+    Ok(chats)
+}
+
+pub fn clear_chat(state_home: &Path, id: &str) -> Result<(), String> {
+    if !valid_id(id) {
+        return Err("chat ID must contain 1 to 32 ASCII letters or digits".to_owned());
+    }
+    let root = chat_root(state_home)?;
+    reject_symlink(&root)?;
+    let folder = root.join(id);
+    reject_symlink(&folder)?;
+    if !fs::symlink_metadata(&folder)
+        .map_err(|error| format!("{}: {error}", folder.display()))?
+        .is_dir()
+    {
+        return Err("chat path must be a directory".to_owned());
+    }
+    let metadata_path = folder.join("meta.json");
+    let metadata = read_limited(&metadata_path)?;
+    let metadata: Value = serde_json::from_slice(&metadata)
+        .map_err(|error| format!("invalid chat metadata: {error}"))?;
+    if metadata.get("version").and_then(Value::as_u64) != Some(1)
+        || metadata.get("id").and_then(Value::as_str) != Some(id)
+    {
+        return Err("chat metadata does not match its ID or supported version".to_owned());
+    }
+    fs::remove_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    sync_directory(&root).map_err(|error| format!("{}: {error}", root.display()))
+}
+
 fn chat_root(state_home: &Path) -> Result<PathBuf, String> {
     let state = fs::symlink_metadata(state_home)
         .map_err(|error| format!("{}: {error}", state_home.display()))?;
@@ -247,7 +341,7 @@ fn sync_directory(_: &Path) -> Result<(), std::io::Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::Chat;
+    use super::{Chat, clear_chat, list_chats};
     use serde_json::json;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -321,5 +415,31 @@ mod tests {
                 .unwrap_err()
                 .contains("symlink")
         );
+    }
+
+    #[test]
+    fn chat_listing_and_clear_are_scoped_to_valid_chat_ids() {
+        let temp = TempDir::new();
+        let state = temp.0.join("state");
+        let first = Chat::create(&state, &temp.0).unwrap();
+        let second = Chat::create(&state, &temp.0).unwrap();
+        assert_eq!(list_chats(&state).unwrap().len(), 2);
+        clear_chat(&state, &first.id).unwrap();
+        let remaining = list_chats(&state).unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, second.id);
+        assert!(Chat::open(&state, &first.id).is_err());
+        assert!(clear_chat(&state, "../outside").is_err());
+    }
+
+    #[test]
+    fn corrupted_history_can_be_removed_by_explicit_chat_id() {
+        let temp = TempDir::new();
+        let state = temp.0.join("state");
+        let chat = Chat::create(&state, &temp.0).unwrap();
+        fs::write(chat.folder.join("messages.jsonl"), b"{broken\n").unwrap();
+        assert!(Chat::open(&state, &chat.id).is_err());
+        clear_chat(&state, &chat.id).unwrap();
+        assert!(list_chats(&state).unwrap().is_empty());
     }
 }
