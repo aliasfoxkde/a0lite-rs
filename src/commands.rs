@@ -31,6 +31,17 @@ const COMMANDS: &[CommandInfo] = &[
         status: "implemented",
     },
     CommandInfo {
+        name: "config",
+        arguments: &[
+            "show",
+            "get <json-pointer>",
+            "set <json-pointer> <json-value>",
+            "forget <json-pointer>",
+        ],
+        summary: "Inspect redacted settings or atomically update a personal config layer.",
+        status: "implemented",
+    },
+    CommandInfo {
         name: "models",
         arguments: &["--json"],
         summary: "List models from the configured OpenAI-compatible provider.",

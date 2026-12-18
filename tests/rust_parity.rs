@@ -82,7 +82,7 @@ fn help_json_lists_only_supported_commands_and_states_limits()
     assert_eq!(document["name"], "caffeine");
     assert_eq!(document["status"], "ready");
     let commands = document["commands"].as_array().unwrap();
-    assert_eq!(commands.len(), 6);
+    assert_eq!(commands.len(), 7);
     assert!(
         commands
             .iter()
@@ -92,6 +92,7 @@ fn help_json_lists_only_supported_commands_and_states_limits()
     assert!(commands.iter().any(|command| command["name"] == "models"));
     assert!(commands.iter().any(|command| command["name"] == "ask"));
     assert!(commands.iter().any(|command| command["name"] == "chat"));
+    assert!(commands.iter().any(|command| command["name"] == "config"));
     assert!(
         document["launch_options"]
             .as_array()
@@ -742,12 +743,74 @@ fn status_json_reports_supported_and_unavailable_capabilities()
     assert_eq!(value["capabilities"]["one_shot_chat"], true);
     assert_eq!(value["capabilities"]["interactive_chat"], true);
     assert_eq!(value["capabilities"]["chat_history"], true);
+    assert_eq!(value["capabilities"]["config_write"], true);
     assert_eq!(value["capabilities"]["tool_execution"], true);
     assert_eq!(
         value["capabilities"]["tool_execution_requires_explicit_cli_grant"],
         true
     );
     assert_eq!(value["capabilities"]["process_handoff"], false);
+    Ok(())
+}
+
+#[test]
+fn native_config_commands_persist_atomically_and_redact_secrets()
+-> Result<(), Box<dyn std::error::Error>> {
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-config-command-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+    )));
+    let state = home.0.join("native-state");
+    let caffeine = env!("CARGO_BIN_EXE_caffeine");
+    let run = |args: &[&str]| {
+        Command::new(caffeine)
+            .args(args)
+            .current_dir(&home.0)
+            .env("HOME", &home.0)
+            .env("CAFFEINE_HOME", &state)
+            .env_remove("A0LITE_HOME")
+            .output()
+    };
+    let secret = serde_json::to_string("do-not-print-this")?;
+    let set = run(&["config", "set", "/providers/fixture/key", &secret])?;
+    assert!(
+        set.status.success(),
+        "{}",
+        String::from_utf8_lossy(&set.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&set.stdout)?["ok"],
+        true
+    );
+    let config = state.join("config/.a0lite/config.json");
+    let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(&config)?)?;
+    assert_eq!(stored["providers"]["fixture"]["key"], "do-not-print-this");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&config)?.permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    let get = run(&["config", "get", "/providers/fixture/key"])?;
+    assert!(get.status.success());
+    let get_text = String::from_utf8(get.stdout)?;
+    let get: serde_json::Value = serde_json::from_str(&get_text)?;
+    assert_eq!(get["value"], "[redacted]");
+    assert!(!get_text.contains("do-not-print-this"));
+    let show = run(&["config", "show"])?;
+    assert!(show.status.success());
+    assert!(!String::from_utf8_lossy(&show.stdout).contains("do-not-print-this"));
+    let forget = run(&["config", "forget", "/providers/fixture/key"])?;
+    assert!(forget.status.success());
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&forget.stdout)?["removed"],
+        true
+    );
+    let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(&config)?)?;
+    assert!(stored["providers"]["fixture"].get("key").is_none());
     Ok(())
 }
 

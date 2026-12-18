@@ -1,7 +1,6 @@
 use serde_json::{Value, json};
 use std::fs::File;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -391,65 +390,18 @@ fn reject_symlink(path: &Path) -> Result<(), String> {
 }
 
 fn write_atomic(path: &Path, contents: &[u8]) -> Result<(), String> {
-    let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let temp = path.with_extension(format!("tmp-{}-{sequence}", std::process::id()));
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options
-        .open(&temp)
-        .map_err(|error| format!("{}: {error}", temp.display()))?;
-    let result = (|| {
-        file.write_all(contents)?;
-        file.sync_all()?;
-        atomic_replace(&temp, path)?;
-        sync_directory(path.parent().expect("chat files have a parent"))?;
-        Ok::<(), std::io::Error>(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result.map_err(|error| format!("{}: {error}", path.display()))
+    crate::atomic_file::write(path, contents)
+        .map_err(|error| format!("{}: {error}", path.display()))
 }
 
-#[cfg(not(windows))]
-fn atomic_replace(source: &Path, destination: &Path) -> Result<(), std::io::Error> {
-    fs::rename(source, destination)
+#[cfg(unix)]
+fn sync_directory(path: &Path) -> Result<(), std::io::Error> {
+    File::open(path)?.sync_all()
 }
 
-#[cfg(windows)]
-fn atomic_replace(source: &Path, destination: &Path) -> Result<(), std::io::Error> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{
-        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
-    };
-
-    let source = source
-        .as_os_str()
-        .encode_wide()
-        .chain(Some(0))
-        .collect::<Vec<_>>();
-    let destination = destination
-        .as_os_str()
-        .encode_wide()
-        .chain(Some(0))
-        .collect::<Vec<_>>();
-    let replaced = unsafe {
-        MoveFileExW(
-            source.as_ptr(),
-            destination.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    };
-    if replaced == 0 {
-        Err(std::io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
+#[cfg(not(unix))]
+fn sync_directory(_: &Path) -> Result<(), std::io::Error> {
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -461,16 +413,6 @@ fn set_private_dir(path: &Path) -> Result<(), String> {
 
 #[cfg(not(unix))]
 fn set_private_dir(_: &Path) -> Result<(), String> {
-    Ok(())
-}
-
-#[cfg(unix)]
-fn sync_directory(path: &Path) -> Result<(), std::io::Error> {
-    File::open(path)?.sync_all()
-}
-
-#[cfg(not(unix))]
-fn sync_directory(_: &Path) -> Result<(), std::io::Error> {
     Ok(())
 }
 

@@ -2,7 +2,7 @@
 
 | Path | Owner and purpose |
 |---|---|
-| `src/` | Caffeine-cli Rust runtime and Rust-specific contracts. `main.rs` is the entry point; `lib.rs` exports runtime modules including agent and terminal boundaries. |
+| `src/` | Caffeine-cli Rust runtime and Rust-specific contracts. `main.rs` is the entry point; `lib.rs` exports runtime modules including agent, terminal, and atomic persistence boundaries. |
 | `a0lite/` | Retained A0 Lite Python behavioral reference. Do not treat it as Caffeine-cli product architecture or update it wholesale from A0 Lite. |
 | `tests/` | Python reference contracts, Rust process-level parity fixtures, and opt-in benchmarks. |
 | `docs/` | Project map, conventions, agent workflow, delivery plan and upstream audit. |

@@ -1,7 +1,8 @@
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::Path;
+use std::fs::{self, OpenOptions};
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 pub fn merge(target: &mut Map<String, Value>, source: &Map<String, Value>) {
     for (key, value) in source {
@@ -86,10 +87,308 @@ pub fn apply_launch_overrides(snapshot: &mut Snapshot, overrides: Option<&Map<St
     }
 }
 
+pub fn set_value(root: &Path, pointer: &str, value: Value) -> Result<(), String> {
+    let segments = pointer_segments(pointer)?;
+    let _lock = lock_config_root(root)?;
+    let mut document = Value::Object(read_config_file(&root.join("config.json"))?);
+    set_nested(&mut document, &segments, value)?;
+    let settings = document
+        .as_object()
+        .cloned()
+        .ok_or_else(|| "config root must remain an object".to_owned())?;
+    write_config_file(&root.join("config.json"), &settings)
+}
+
+pub fn forget_value(root: &Path, pointer: &str) -> Result<bool, String> {
+    let segments = pointer_segments(pointer)?;
+    let _lock = lock_config_root(root)?;
+    let mut document = Value::Object(read_config_file(&root.join("config.json"))?);
+    if !remove_nested(&mut document, &segments)? {
+        return Ok(false);
+    }
+    let settings = document.as_object().cloned().unwrap_or_default();
+    write_config_file(&root.join("config.json"), &settings)?;
+    Ok(true)
+}
+
+pub fn get_value<'a>(
+    settings: &'a Map<String, Value>,
+    pointer: &str,
+) -> Result<Option<&'a Value>, String> {
+    let segments = pointer_segments(pointer)?;
+    let Some((first, rest)) = segments.split_first() else {
+        return Ok(None);
+    };
+    let Some(value) = settings.get(first) else {
+        return Ok(None);
+    };
+    Ok(if rest.is_empty() {
+        Some(value)
+    } else {
+        get_nested(value, rest)
+    })
+}
+
+fn get_nested<'a>(value: &'a Value, segments: &[String]) -> Option<&'a Value> {
+    let (segment, rest) = segments.split_first()?;
+    let child = match value {
+        Value::Object(object) => object.get(segment)?,
+        Value::Array(items) => items.get(parse_index(segment, items.len(), false).ok()?)?,
+        _ => return None,
+    };
+    if rest.is_empty() {
+        Some(child)
+    } else {
+        get_nested(child, rest)
+    }
+}
+
+fn set_nested(value: &mut Value, segments: &[String], replacement: Value) -> Result<(), String> {
+    let (segment, rest) = segments
+        .split_first()
+        .ok_or_else(|| "config path must identify a setting".to_owned())?;
+    if rest.is_empty() {
+        return match value {
+            Value::Object(object) => {
+                object.insert(segment.clone(), replacement);
+                Ok(())
+            }
+            Value::Array(items) => {
+                let index = parse_index(segment, items.len(), true)?;
+                if index == items.len() {
+                    items.push(replacement);
+                } else {
+                    items[index] = replacement;
+                }
+                Ok(())
+            }
+            _ => Err(format!(
+                "config path component {segment:?} is not a container"
+            )),
+        };
+    }
+    match value {
+        Value::Object(object) => {
+            let child = object
+                .entry(segment.clone())
+                .or_insert_with(|| Value::Object(Map::new()));
+            set_nested(child, rest, replacement)
+        }
+        Value::Array(items) => {
+            let index = parse_index(segment, items.len(), false)?;
+            set_nested(&mut items[index], rest, replacement)
+        }
+        _ => Err(format!(
+            "config path component {segment:?} is not a container"
+        )),
+    }
+}
+
+fn remove_nested(value: &mut Value, segments: &[String]) -> Result<bool, String> {
+    let (segment, rest) = segments
+        .split_first()
+        .ok_or_else(|| "config path must identify a setting".to_owned())?;
+    if rest.is_empty() {
+        return match value {
+            Value::Object(object) => Ok(object.remove(segment).is_some()),
+            Value::Array(items) => {
+                let Ok(index) = parse_index(segment, items.len(), false) else {
+                    return Ok(false);
+                };
+                items.remove(index);
+                Ok(true)
+            }
+            _ => Ok(false),
+        };
+    }
+    let child = match value {
+        Value::Object(object) => object.get_mut(segment),
+        Value::Array(items) => match parse_index(segment, items.len(), false) {
+            Ok(index) => items.get_mut(index),
+            Err(_) => None,
+        },
+        _ => None,
+    };
+    match child {
+        Some(child) => remove_nested(child, rest),
+        None => Ok(false),
+    }
+}
+
+fn parse_index(segment: &str, len: usize, allow_append: bool) -> Result<usize, String> {
+    if allow_append && segment == "-" {
+        return Ok(len);
+    }
+    if segment.is_empty()
+        || (segment.len() > 1 && segment.starts_with('0'))
+        || !segment.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return Err(format!("invalid JSON Pointer array index {segment:?}"));
+    }
+    let index = segment
+        .parse::<usize>()
+        .map_err(|_| format!("invalid JSON Pointer array index {segment:?}"))?;
+    if index > len || (!allow_append && index == len) {
+        return Err(format!("JSON Pointer array index {index} is out of range"));
+    }
+    Ok(index)
+}
+
+pub fn personal_write_root(
+    paths: &crate::paths::Paths,
+    cwd: &Path,
+    trust: &Map<String, Value>,
+) -> Result<PathBuf, String> {
+    let roots = paths.roots(cwd, trust, false)?;
+    let first = roots
+        .first()
+        .ok_or_else(|| "no writable config root is available".to_owned())?;
+    if first == &paths.install_root {
+        return paths.personal(Path::new("/"));
+    }
+    if first.starts_with(paths.state_home.join("config")) {
+        return Ok(first.clone());
+    }
+    paths.personal(first.parent().unwrap_or(Path::new("/")))
+}
+
+fn pointer_segments(pointer: &str) -> Result<Vec<String>, String> {
+    if !pointer.starts_with('/') {
+        return Err("config path must be a JSON Pointer beginning with '/'".to_owned());
+    }
+    let segments = pointer
+        .split('/')
+        .skip(1)
+        .map(|part| {
+            let mut decoded = String::new();
+            let mut chars = part.chars();
+            while let Some(character) = chars.next() {
+                if character == '~' {
+                    match chars.next() {
+                        Some('0') => decoded.push('~'),
+                        Some('1') => decoded.push('/'),
+                        _ => {
+                            return Err(
+                                "config path contains an invalid JSON Pointer escape".to_owned()
+                            );
+                        }
+                    }
+                } else {
+                    decoded.push(character);
+                }
+            }
+            Ok(decoded)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if segments.is_empty() {
+        return Err("config path must identify a setting".to_owned());
+    }
+    Ok(segments)
+}
+
+fn lock_config_root(root: &Path) -> Result<std::fs::File, String> {
+    fs::create_dir_all(root).map_err(|error| format!("{}: {error}", root.display()))?;
+    let metadata =
+        fs::symlink_metadata(root).map_err(|error| format!("{}: {error}", root.display()))?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(format!("{} must be a real directory", root.display()));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(root, fs::Permissions::from_mode(0o700))
+            .map_err(|error| format!("{}: {error}", root.display()))?;
+    }
+    let path = root.join(".caffeine-config.lock");
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            return Err(format!("{} must be a regular file", path.display()));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    }
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options
+        .open(&path)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    file.lock()
+        .map_err(|error| format!("could not lock config root {}: {error}", root.display()))?;
+    Ok(file)
+}
+
+fn read_config_file(path: &Path) -> Result<Map<String, Value>, String> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(format!("{} must be a regular file", path.display()));
+    }
+    if metadata.len() > 1024 * 1024 {
+        return Err(format!("{} exceeds the 1 MiB limit", path.display()));
+    }
+    let file = fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut contents = Vec::with_capacity(metadata.len() as usize);
+    file.take((1024 * 1024 + 1) as u64)
+        .read_to_end(&mut contents)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    if contents.len() > 1024 * 1024 {
+        return Err(format!("{} exceeds the 1 MiB limit", path.display()));
+    }
+    let value: Value = serde_json::from_slice(&contents)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    value
+        .as_object()
+        .cloned()
+        .ok_or_else(|| format!("Expected a JSON object in {}", path.display()))
+}
+
+fn write_config_file(path: &Path, settings: &Map<String, Value>) -> Result<(), String> {
+    let mut contents = serde_json::to_vec_pretty(settings).map_err(|error| error.to_string())?;
+    contents.push(b'\n');
+    if contents.len() > 1024 * 1024 {
+        return Err("config exceeds the 1 MiB limit".to_owned());
+    }
+    crate::atomic_file::write(path, &contents)
+        .map_err(|error| format!("{}: {error}", path.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "caffeine-config-test-{}-{}",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos()
+            ));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
 
     #[test]
     fn nested_objects_merge_and_other_values_replace() {
@@ -136,5 +435,48 @@ mod tests {
             json!({"model":"local", "params":{"temperature":0.2,"top_p":0.8}})
         );
         assert_eq!(snapshot.environment["TOKEN"], "secret");
+    }
+
+    #[test]
+    fn persistent_settings_use_json_pointer_and_preserve_other_values() {
+        let temp = TempDir::new();
+        let root = temp.0.join("personal");
+        set_value(&root, "/model", json!("test/model")).unwrap();
+        set_value(&root, "/plugins/a~1b/enabled", json!(false)).unwrap();
+        set_value(&root, "/routes", json!([{"model":"first"}])).unwrap();
+        set_value(&root, "/routes/0/model", json!("fast")).unwrap();
+        set_value(&root, "/routes/-", json!({"model":"safe"})).unwrap();
+        let settings = read_config_file(&root.join("config.json")).unwrap();
+        assert_eq!(settings["model"], "test/model");
+        assert_eq!(settings["plugins"]["a/b"]["enabled"], false);
+        assert_eq!(
+            settings["routes"],
+            json!([{"model":"fast"},{"model":"safe"}])
+        );
+        assert_eq!(
+            get_value(&settings, "/routes/1/model").unwrap(),
+            Some(&json!("safe"))
+        );
+        assert!(forget_value(&root, "/plugins/a~1b/enabled").unwrap());
+        let settings = read_config_file(&root.join("config.json")).unwrap();
+        assert_eq!(settings["model"], "test/model");
+        assert!(settings["plugins"]["a/b"].get("enabled").is_none());
+        assert!(!forget_value(&root, "/missing").unwrap());
+    }
+
+    #[test]
+    fn persistent_settings_reject_invalid_pointers_and_symlink_targets() {
+        let temp = TempDir::new();
+        assert!(set_value(&temp.0, "model", json!("x")).is_err());
+        assert!(set_value(&temp.0, "/bad~2escape", json!("x")).is_err());
+        #[cfg(unix)]
+        {
+            let root = temp.0.join("personal");
+            fs::create_dir(&root).unwrap();
+            let outside = temp.0.join("outside.json");
+            fs::write(&outside, b"{}").unwrap();
+            std::os::unix::fs::symlink(outside, root.join("config.json")).unwrap();
+            assert!(set_value(&root, "/model", json!("x")).is_err());
+        }
     }
 }

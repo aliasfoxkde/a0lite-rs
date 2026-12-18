@@ -4,7 +4,7 @@ Caffeine-cli is a Rust agent runtime. The retained Python A0 Lite source is its 
 
 ## Current release
 
-The [official release page](https://github.com/aliasfoxkde/caffeine-cli/releases) contains earlier Linux binaries that predate current source. The native CLI supports `caffeine chat [--tools] [--jsonl] [<id>]`, one-shot `caffeine ask [--tools] [--jsonl] <text>`, `models`, `status`, `help`, and `pipe --check`. Bare `caffeine` starts a new interactive chat. Chat history is stored under `$CAFFEINE_HOME/chats` (default `~/.caffeine-cli/chats`) and can be resumed with `caffeine chat <id>`. Local shell access requires the explicit `--tools` option for that invocation; commands use the current user's permissions and are bounded by input, output, and time limits. API/MCP/ACP and plugin execution are not implemented. Unsupported commands return a stable error and are never handed to Python.
+The [official release page](https://github.com/aliasfoxkde/caffeine-cli/releases) contains earlier Linux binaries that predate current source. The native CLI supports `caffeine chat [--tools] [--jsonl] [<id>]`, one-shot `caffeine ask [--tools] [--jsonl] <text>`, `config`, `models`, `status`, `help`, and `pipe --check`. Bare `caffeine` starts a new interactive chat. Chat history is stored under `$CAFFEINE_HOME/chats` (default `~/.caffeine-cli/chats`) and can be resumed with `caffeine chat <id>`. Local shell access requires the explicit `--tools` option for that invocation; commands use the current user's permissions and are bounded by input, output, and time limits. API/MCP/ACP and plugin execution are not implemented. Unsupported commands return a stable error and are never handed to Python.
 
 Verify the downloaded binary and install it on `PATH`:
 
@@ -19,6 +19,19 @@ caffeine status --json
 Configure a provider in `$CAFFEINE_HOME/config/.a0lite/config.json` and its `.env`, or pass process-local JSON with `--config='<object>'`. Run `caffeine chat` for an interactive session or `caffeine chat --jsonl` for machine-readable events. The session ID is printed to stderr in human mode and included in the initial JSONL event. Resume it with `caffeine chat <id>` or `caffeine chat resume <id>`. Use `caffeine chat list`, `caffeine chat export <id>`, and `caffeine chat clear <id>` to manage stored history. Use `/exit` or `/quit` to leave. `caffeine ask "..."` sends a stateless turn.
 
 To keep launch overrides with a chat across restarts, start it with `caffeine --isolated --config='{"model":"provider/model"}' chat`. The saved override file is private to that chat; later process-local `--config` values take precedence for that invocation. Without `--isolated`, `--config` applies only to the current process.
+
+Manage the personal config layer with JSON Pointer paths. `show` and `get` redact likely secret fields; `set` and `forget` only change the personal layer, use atomic locked writes, and never edit project-shared settings:
+
+```sh
+caffeine config show
+caffeine config get /model
+caffeine config set /model '"provider/model"'
+caffeine config set /providers/local/url '"https://api.example/v1"'
+caffeine config set /providers/local/key '"$LOCAL_API_KEY"'
+caffeine config forget /providers/local/key
+```
+
+Configuration writes are capped at 1 MiB. JSON Pointer escapes use `~1` for `/` and `~0` for `~`; array paths use numeric indexes and `-` to append.
 
 Native Rust state uses a separate `$HOME/.caffeine-cli` directory. `caffeine models` reads `$CAFFEINE_HOME/config/.a0lite/config.json` and its `.env`; process environment values take precedence. The local `caffeine-amortyx` wrapper selects the Amortyx provider/model and a separate state home. It does not load credentials; configure the provider key through the normal native environment or config path. Neither launcher replaces `a0lite` or `a0`.
 
