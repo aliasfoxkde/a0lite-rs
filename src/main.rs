@@ -5,7 +5,14 @@ fn compatibility_runtime(args: &[OsString], isolated: bool) -> ExitCode {
     eprintln!(
         "Caffeine's native agent runtime is still being ported; starting the installed A0 Lite compatibility runtime."
     );
-    let mut command = Command::new("a0lite");
+    let (runtime, label) = if std::env::var_os("CAFFEINE_COMPAT_PROVIDER").as_deref()
+        == Some(std::ffi::OsStr::new("amortyx"))
+    {
+        ("a0lite-amortyx", "Amortyx compatibility runtime")
+    } else {
+        ("a0lite", "A0 Lite compatibility runtime")
+    };
+    let mut command = Command::new(runtime);
     if isolated {
         command.arg("--isolated");
     }
@@ -15,7 +22,7 @@ fn compatibility_runtime(args: &[OsString], isolated: bool) -> ExitCode {
             .map(|code| ExitCode::from(code.clamp(0, 255) as u8))
             .unwrap_or(ExitCode::FAILURE),
         Err(error) => {
-            eprintln!("Could not start the A0 Lite compatibility runtime (`a0lite`): {error}");
+            eprintln!("Could not start the {label} (`{runtime}`): {error}");
             ExitCode::from(127)
         }
     }
