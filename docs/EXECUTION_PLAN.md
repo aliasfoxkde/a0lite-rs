@@ -1,0 +1,177 @@
+# Caffeine delivery plan
+
+This plan tracks the work required to deliver the native Caffeine runtime end to end. Work proceeds in dependency order. A phase closes only when its artifacts exist, its acceptance checks pass, and the capability is usable through the documented interface. The Python implementation remains a test oracle; it is never a runtime handoff.
+
+## Delivery target
+
+One Rust runtime serves the native CLI, local API, MCP, ACP, and later GUI clients. It supports reliable agent turns, bounded and explicitly granted tools, durable isolated sessions, config-driven extensions, and optional Amortyx/OpenCodifier/llm.asm adapters. Linux is the first supported release target; Windows and macOS follow through the existing release matrix. Every supported behavior has an owning contract and an automated verification.
+
+## Current verified baseline
+
+- Native commands: `--version`, `help`, `help --json`, `status [--json]`, `models [--json]`, one-shot `ask [--tools] [--jsonl]`, and `pipe --check`.
+- `ask` streams provider responses and tool events. `ask --tools` grants the bounded terminal tool for that invocation; without it, tools are not advertised or executed. Chat history is not saved yet.
+- No native interactive loop, persistent session store, general Python command registry, API/MCP/ACP service, or executable plugin system exists yet.
+- Current commit `57c9069` is on PR #18. Rust, Python 3.12/3.13, CodeQL, dependency review, and review checks passed. The PR remains open pending merge.
+- Local `caffeine` points to the new Harness-built binary at `~/.local/share/caffeine-cli/releases/local-57c9069/`; `caffeine-previous` retains the old binary. The published release remains unchanged; Python `a0lite` was not replaced.
+- Existing checks and release facts are maintained in [QUALITY_PLAN.md](QUALITY_PLAN.md). Re-read CI and GitHub state before release actions.
+
+## Phase 0 — Land the verified baseline
+
+### Tasks
+
+- [x] Confirm PR #18 still targets the intended base and its head matches the reviewed source.
+- [x] Require green Rust, Python 3.12/3.13, CodeQL, dependency review, and workflow lint checks.
+- [ ] Merge the security/release baseline; preserve the current public release and installed Python command.
+- [ ] Build the next release as a draft from the merged source; inspect Linux binary, DEB, Windows, macOS, checksums, notes, and provenance before publishing.
+- [x] Verify installed `caffeine` uses the new binary and the prior binary remains available as `caffeine-previous`; leave `a0lite` and its state untouched.
+
+### Exit gate
+
+The merged commit is identifiable; all required CI is green; release assets are downloadable and match checksums; Linux install/upgrade/uninstall is reversible; no release contains `caffeine-amortyx`.
+
+## Phase 1 — Make a useful native agent turn
+
+### Tasks
+
+- [x] Implement the shared turn loop: provider request, streamed assistant response, ordered tool calls/results, follow-up requests, cumulative usage, and explicit termination limits.
+- [x] Add native `terminal` tool schema and process execution with a fixed working directory, command-size cap, output cap, timeout, child termination, and exit status reporting.
+- [x] Require an explicit CLI capability grant (`ask --tools`) before shell access; do not infer authorization from a model response or config loaded from an untrusted project.
+- [x] Keep tool execution disabled by default. Emit bounded JSONL `tool_start` and `tool_result` events; keep diagnostics off protocol stdout.
+- [x] Reject unknown tools, malformed arguments, excess calls, and round-limit exhaustion with explicit bounded errors returned to the model or caller.
+- [x] Add loopback-provider process tests for a tool call followed by a final response, denied tool access, malformed calls, timeouts, output truncation, and exit failures.
+- [x] Update CLI help, status JSON, security contract, and Rust module contracts to match observable behavior.
+
+### Exit gate
+
+An explicitly granted `caffeine ask --tools ...` can complete a provider → terminal → provider turn against a local fixture. Without the grant, no process starts. Tool event order, request bodies, limits, exit failures, and stdout purity are tested.
+
+## Phase 2 — Persistent chats and dependable CLI operation
+
+### Tasks
+
+- [ ] Create a per-chat store under `CAFFEINE_HOME` with atomic writes, restrictive file permissions, bounded JSONL records, and corruption detection.
+- [ ] Add `chat new`, `chat list`, `chat resume`, `chat clear`, and `chat export` with stable IDs and exact error/exit contracts.
+- [ ] Persist system/user/assistant/tool messages, provider/model, timestamps, and usage; exclude credentials, hidden reasoning, and unredacted environment values.
+- [ ] Add cancellation and shutdown handling; persist a consistent incomplete-turn state and report whether a tool may still be running.
+- [ ] Implement session-local settings snapshots, isolated-chat overrides, and safe concurrent session access.
+- [ ] Port command aliases and argument normalization from the Python registry; preserve output shape where AI automation depends on it.
+- [ ] Differential-test create, resume, clear, malformed history, permission failure, interrupted writes, and parallel chat behavior against the Python oracle.
+
+### Exit gate
+
+Chats survive restart, remain isolated, recover predictably from interruption/corruption, and pass state/output parity fixtures. The CLI can run repeated agent turns without losing history or silently switching sessions.
+
+## Phase 3 — Complete the native command surface
+
+### Tasks
+
+- [ ] Inventory each of the 34 Python command names, aliases, options, plugin ownership, side effects, and error cases in a machine-readable parity matrix.
+- [ ] Port the registry and dispatcher before command implementations so unsupported and available commands are accurately discoverable.
+- [ ] Port core operational commands first: model/provider selection, chat/session management, config inspection, skills, files/context, terminal management, and diagnostics.
+- [ ] Port remaining built-ins only when they serve agent operation or automation; document any intentionally dropped command with its replacement and safety rationale.
+- [ ] Keep stdout/stderr/exit-code contracts stable for scripts; add `--json` or JSONL responses for structured operations.
+- [ ] Gate each command on Python/Rust process comparisons over isolated state, including side effects and failure cases.
+
+### Exit gate
+
+Every command in the published native catalog is implemented or explicitly retired with a documented migration. No command is labeled supported from parsing alone.
+
+## Phase 4 — Automation interfaces over the same runtime
+
+### Tasks
+
+- [ ] Define versioned request, event, error, capability, and cancellation types independent of transports.
+- [ ] Implement MCP stdio first, with bounded frames, clean stdout, tool discovery, per-request authorization, and structured errors.
+- [ ] Implement a loopback-only local API with explicit bind control, authentication token handling, request limits, and session ownership.
+- [ ] Implement ACP over the same dispatcher with correct lifecycle, resume, cancellation, and capability negotiation.
+- [ ] Ensure CLI, MCP, API, and ACP call the same runtime services; adapters may translate envelopes but may not duplicate agent logic.
+- [ ] Test malformed/oversized frames, concurrent clients, disconnects, cancellation, auth denial, and cross-session isolation.
+
+### Exit gate
+
+CLI and MCP can execute the same fixture task and return equivalent typed outcomes. API/ACP are enabled only after their auth/session tests pass; remote access stays disabled until authenticated transport is verified.
+
+## Phase 5 — Configurable extensions and safe legacy conversion
+
+### Tasks
+
+- [ ] Finish config precedence, trust roots, `.env` parsing, variable expansion, per-chat overrides, write/forget behavior, atomicity, and permissions.
+- [ ] Load enabled extensions once from trusted roots at startup; validate schema, version, source hash, and nearest-root precedence.
+- [ ] Support declarative prompt, format, and routing rules without executing arbitrary code.
+- [ ] Build a conversion inspector for Python plugins: inventory hooks/capabilities, identify supported declarative equivalents, and emit an explicit manual-review report for unsupported behavior.
+- [ ] If scripting is required, run scripts in an isolated worker with denied-by-default capabilities, immutable approvals, CPU/memory/time/message limits, bounded IPC, crash recovery, and revocation.
+- [ ] Test malicious manifests, path traversal, symlink escapes, hash changes, worker hangs/crashes, resource exhaustion, and denied capabilities.
+
+### Exit gate
+
+Extensions load deterministically from trusted roots. Conversion never silently grants capabilities. No third-party plugin code runs in-process, and unsafe/unrecognized features fail closed with actionable diagnostics.
+
+## Phase 6 — Stack integrations and dynamic routing
+
+### Tasks
+
+- [ ] Implement provider selection and route policy as a typed decision with a recorded chosen route and rationale code.
+- [ ] Integrate Amortyx via the provider contract with isolated credentials and explicit route errors.
+- [ ] Integrate OpenCodifier for structured decisions only; validate schemas and preserve `verify`/`abstain` results.
+- [ ] Evaluate `llm.asm` through the same provider interface and compare output quality, latency, memory, and reliability before enabling it.
+- [ ] Prohibit silent provider switching. A failed selected route returns its provider, stage, stable code, retryability, and whether partial output was emitted.
+- [ ] Add loopback and stack integration fixtures; include timeouts, bad schemas, rate limits, unavailable routes, and credential redaction.
+
+### Exit gate
+
+Route choice is inspectable and deterministic under fixture policy. Failures identify the chosen route and recovery options; no adapter hides errors or changes providers without policy approval.
+
+## Phase 7 — Reliability, security, and operations
+
+### Tasks
+
+- [ ] Define invariants for tool execution, session ownership, config trust, secrets, event bounds, logs, and recovery in one threat model.
+- [ ] Add structured bounded logs with rotation, redaction, correlation IDs, configurable retention, and no hidden reasoning by default.
+- [ ] Test process crashes, disk full, corrupt config/history, interrupted writes, stalled providers, broken streams, terminal orphan cleanup, and graceful shutdown.
+- [ ] Add fuzzing for CLI parsing, JSON config/manifests, provider SSE/tool-call deltas, MCP/ACP frames, and persisted messages.
+- [ ] Run dependency audit, CodeQL, secret scanning, SBOM generation, release provenance, and review all actionable findings.
+- [ ] Exercise least-privilege installation and update paths on clean Linux, macOS, and Windows machines; document uninstall and state backup/restore.
+- [ ] Add authenticated remote operation only after local API hardening and session isolation are complete.
+
+### Exit gate
+
+Operational failures are observable, bounded, recoverable where safe, and covered by tests. Security controls are verified from the host, not inferred from workflow files.
+
+## Phase 8 — Performance and task-quality proof
+
+### Tasks
+
+- [ ] Establish an identical task set for Python and Rust with fixed prompts, fixtures, providers, tool permissions, and success criteria.
+- [ ] Separate startup, config load, dispatch, provider setup, first token, tool startup, complete task latency, and remote inference wait.
+- [ ] Measure p50/p95 latency, peak RSS, CPU, file/network activity, binary size, dynamic linkage, dependency count, and task success.
+- [ ] Use repeated randomized runs and report distributions, environment, sample count, and raw machine-readable results.
+- [ ] Profile before optimizing. Apply SMD/hand-rolled optimizations only to measured hotspots, then rerun parity and quality gates.
+- [ ] Require no task-quality regression and document which local paths meet the 10× target. Do not extrapolate a no-op health check to agent-task speed.
+
+### Exit gate
+
+Benchmark artifacts are reproducible and show the measured before/after resource tradeoffs. Performance claims are scoped to the paths and workloads that passed.
+
+## Phase 9 — Supported releases and clients
+
+### Tasks
+
+- [ ] Ship signed/checksummed Linux binary and DEB first; install side-by-side with A0 Lite and verify clean update/rollback.
+- [ ] Build and smoke-test Windows and macOS binary assets with checksums, SBOM, provenance, concise release notes, and the `v<semver>.<commit-hash>` tag convention.
+- [ ] Publish only assets that passed target-specific smoke and CLI/API contract checks; omit `caffeine-amortyx` from all general releases.
+- [ ] Add GUI only as a client of the shared runtime; avoid duplicating agent logic.
+- [ ] Add browser/WASM, iOS, and Android as authenticated service clients with an explicit reduced capability matrix; do not imply local shell parity.
+- [ ] Keep parallel installs and rollback paths; never overwrite the existing Python tool or its state during migration.
+
+### Exit gate
+
+Every advertised target has a tested capability matrix, reproducible artifact/checksum/provenance, install/update/uninstall guidance, and a verified rollback path.
+
+## Cross-phase rules
+
+- Keep changes vertical: one user-visible behavior, its contract, implementation, tests, and docs per slice.
+- Use the shared Harness for Rust build/test/lint. If a required profile or infrastructure service is unavailable, record the exact blocked check and use PR CI for that check; never claim unrun validation passed.
+- Use Python as an oracle only in isolated tests. Never start Python in the shipped Rust runtime as implicit failover.
+- Do not broaden scope into benchmarks, GUI, mobile, or speculative optimizations before the runtime dependencies above them work.
+- Update [QUALITY_PLAN.md](QUALITY_PLAN.md), the nearest `AGENTS.md`, and user docs as each phase changes the supported behavior.
+- Keep the main branch releasable; each merged slice has green CI, clean diff, and an operator-facing failure contract.

@@ -13,6 +13,12 @@ const COMMANDS: &[CommandInfo] = &[
         status: "implemented",
     },
     CommandInfo {
+        name: "ask",
+        arguments: &["--tools", "--jsonl", "<text...>"],
+        summary: "Send a prompt through the configured model; local shell access requires --tools.",
+        status: "implemented",
+    },
+    CommandInfo {
         name: "models",
         arguments: &["--json"],
         summary: "List models from the configured OpenAI-compatible provider.",
@@ -22,6 +28,12 @@ const COMMANDS: &[CommandInfo] = &[
         name: "pipe",
         arguments: &["--check"],
         summary: "Report the pipe protocol version without starting a session.",
+        status: "implemented",
+    },
+    CommandInfo {
+        name: "status",
+        arguments: &["--json"],
+        summary: "Report implemented and unavailable native capabilities.",
         status: "implemented",
     },
 ];
@@ -38,15 +50,15 @@ const LAUNCH_OPTIONS: &[OptionInfo] = &[
     },
     OptionInfo {
         name: "--config=<json-object>",
-        behavior: "Load process-local config overrides; the models command reads provider settings.",
+        behavior: "Load process-local config overrides; ask and models read provider settings.",
     },
     OptionInfo {
         name: "--isolated",
-        behavior: "Parsed only; isolated chat settings are not implemented.",
+        behavior: "Rejected with an explicit error; isolated chat settings are not implemented.",
     },
     OptionInfo {
         name: "--session=<id>",
-        behavior: "Parsed only; session forwarding is not implemented.",
+        behavior: "Rejected with an explicit error; session routing is not implemented.",
     },
 ];
 
@@ -75,14 +87,14 @@ pub fn render(json: bool) -> Result<String, serde_json::Error> {
         return serde_json::to_string(&serde_json::json!({
             "name": "caffeine",
             "version": env!("CARGO_PKG_VERSION"),
-            "status": "prototype",
+            "status": "ready",
             "commands": commands,
             "launch_options": launch_options,
         }));
     }
 
     let mut lines = vec![
-        format!("caffeine {} (prototype)", env!("CARGO_PKG_VERSION")),
+        format!("caffeine {}", env!("CARGO_PKG_VERSION")),
         "Commands:".to_owned(),
     ];
     for command in COMMANDS {

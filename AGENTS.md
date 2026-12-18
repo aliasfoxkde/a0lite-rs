@@ -61,7 +61,8 @@ The GitHub repository is `aliasfoxkde/caffeine-cli`, detached from the original 
 | `a0lite/` | A0 Lite Python reference and its legacy contracts. See `a0lite/core/AGENTS.md`, `a0lite/extensions/AGENTS.md` and `a0lite/plugins/AGENTS.md`. |
 | `tests/` | Python reference tests, Rust parity tests and opt-in benchmarks. See `tests/AGENTS.md`. |
 | `docs/` | Structure, conventions, agent workflow, quality gates and upstream audit. See `docs/AGENTS.md`. |
-| `.github/workflows/` | CI and Linux x86_64 prototype releases. See `.github/AGENTS.md`. |
+| `.github/workflows/` | CI, security scanning, and cross-platform releases. See `.github/AGENTS.md`. |
+| `SECURITY.md`, `docs/SECURITY_MODEL.md` | Vulnerability intake and shipped security boundaries. |
 | `.a0lite/` | Repo-backed settings for the Python behavioral reference. See `.a0lite/AGENTS.md`. |
 | `bin/` | Thin Python-reference and native launch wrappers. See `bin/AGENTS.md`. |
 | `Cargo.toml`, `Cargo.lock` | Rust package, `caffeine` executable, dependency lock and release profile. |
@@ -77,7 +78,7 @@ uv run python -m unittest discover -t . tests
 
 Use backend-fixed profiles `cargo-fmt`, `cargo-test` and `cargo-clippy` for Rust validation. Keep test homes and provider fixtures isolated; never point development at the installed A0 Lite state.
 
-Rust is currently a prototype: native paths support version output, launch validation, bounded `help`/`help --json`, and `pipe --check`. Bare startup and unported commands hand off to installed `a0lite`; `caffeine-amortyx` routes compatibility calls through credential-aware `a0lite-amortyx`. Bare startup requests an isolated chat config. Compatibility paths share the Python runtime's provider configuration and chat store and are not Rust parity. The native process uses `CAFFEINE_HOME`; its compatibility subprocess inherits `A0LITE_HOME`. See `docs/QUALITY_PLAN.md` for exact status.
+Native Rust supports version output, bounded help, `status [--json]`, `models [--json]`, `ask [--tools] [--jsonl] <text>`, and `pipe --check`. `ask --tools` explicitly enables a bounded local shell tool; tools are denied by default. Interactive sessions, persisted chat, general command dispatch, and plugin execution remain incomplete. Unsupported commands fail explicitly with stable error codes; there is no Python runtime handoff. The Python implementation remains a test oracle and independent executable. Native state uses `CAFFEINE_HOME`; see `docs/EXECUTION_PLAN.md` and `docs/QUALITY_PLAN.md` for delivery sequence and exact status.
 
 ## Child DOX index
 
@@ -93,4 +94,4 @@ Rust is currently a prototype: native paths support version output, launch valid
 | [`.a0lite/AGENTS.md`](.a0lite/AGENTS.md) | Repo-backed Python settings and legacy Amortyx launcher. |
 | [`bin/AGENTS.md`](bin/AGENTS.md) | Python and native launch wrappers. |
 
-Root-owned files: `README.md`, `CONTRIBUTING.md`, `Cargo.toml`, `Cargo.lock`, `pyproject.toml`, `uv.lock`, legacy Python-reference `install.sh`/`release.json`, and `LICENSE`.
+Root-owned files: `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `Cargo.toml`, `Cargo.lock`, `pyproject.toml`, `uv.lock`, legacy Python-reference `install.sh`/`release.json`, and `LICENSE`.

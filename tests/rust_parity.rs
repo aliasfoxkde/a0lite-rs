@@ -80,9 +80,9 @@ fn help_json_lists_only_supported_commands_and_states_limits()
     assert!(output.stderr.is_empty());
     let document: serde_json::Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(document["name"], "caffeine");
-    assert_eq!(document["status"], "prototype");
+    assert_eq!(document["status"], "ready");
     let commands = document["commands"].as_array().unwrap();
-    assert_eq!(commands.len(), 3);
+    assert_eq!(commands.len(), 5);
     assert!(
         commands
             .iter()
@@ -90,13 +90,297 @@ fn help_json_lists_only_supported_commands_and_states_limits()
     );
     assert!(commands.iter().any(|command| command["name"] == "pipe"));
     assert!(commands.iter().any(|command| command["name"] == "models"));
+    assert!(commands.iter().any(|command| command["name"] == "ask"));
     assert!(
         document["launch_options"]
             .as_array()
             .unwrap()
             .iter()
             .any(|option| option["name"] == "--session=<id>"
-                && option["behavior"] == "Parsed only; session forwarding is not implemented.")
+                && option["behavior"]
+                    == "Rejected with an explicit error; session routing is not implemented.")
+    );
+    Ok(())
+}
+
+#[test]
+fn ask_command_streams_bounded_machine_events_and_uses_the_python_prompt_contract()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-ask-command-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()
+    )));
+    let state_home = home.0.join(".caffeine-cli");
+    let global = state_home.join("config/.a0lite");
+    std::fs::create_dir_all(global.join("prompts"))?;
+
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let endpoint = format!("http://{}/v1", listener.local_addr()?);
+    std::fs::write(
+        global.join("config.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "provider": "fixture",
+            "model": "test-model",
+            "providers": {"fixture": {
+                "url": endpoint,
+                "key": "$MODEL_API_KEY",
+                "body": {"temperature": 0.7, "stop": ["x"]},
+                "models": {"test-model": {"body": {"temperature": 0.2, "stop": null}}}
+            }}
+        }))?,
+    )?;
+    std::fs::write(global.join("prompts/system.md"), "Test system prompt")?;
+
+    let server = std::thread::spawn(move || -> std::io::Result<(String, String)> {
+        let (mut stream, _) = listener.accept()?;
+        let mut request = Vec::new();
+        let mut buffer = [0_u8; 2048];
+        let body_start;
+        loop {
+            let count = stream.read(&mut buffer)?;
+            if count == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "request ended early",
+                ));
+            }
+            request.extend_from_slice(&buffer[..count]);
+            if let Some(index) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+                body_start = index + 4;
+                break;
+            }
+        }
+        let headers = String::from_utf8_lossy(&request[..body_start]).to_ascii_lowercase();
+        let content_length = headers
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("content-length:")
+                    .and_then(|value| value.trim().parse::<usize>().ok())
+            })
+            .unwrap_or(0);
+        while request.len() < body_start + content_length {
+            let count = stream.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            request.extend_from_slice(&buffer[..count]);
+        }
+        let body = String::from_utf8_lossy(&request[body_start..]).into_owned();
+        let response = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"hello\",\"reasoning_content\":\"private reasoning\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\" world\"}}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2,\"total_tokens\":5}}\n\n",
+            "data: [DONE]\n\n"
+        );
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            response.len(),
+            response
+        )?;
+        Ok((headers, body))
+    });
+
+    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["ask", "--jsonl", "summarize", "the", "fixture"])
+        .current_dir(&home.0)
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", &state_home)
+        .env("MODEL_API_KEY", "fixture-secret")
+        .output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("private reasoning"));
+    let events = String::from_utf8(output.stdout)?
+        .lines()
+        .map(serde_json::from_str::<serde_json::Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(
+        events[0],
+        serde_json::json!({"type":"text_delta","text":"hello"})
+    );
+    assert_eq!(
+        events[1],
+        serde_json::json!({"type":"text_delta","text":" world"})
+    );
+    assert_eq!(events[2]["type"], "completed");
+    assert_eq!(events[2]["usage"]["total_tokens"], 5);
+    let (headers, body) = server.join().expect("fixture server panicked")?;
+    assert!(headers.contains("authorization: bearer fixture-secret"));
+    let request: serde_json::Value = serde_json::from_str(&body)?;
+    assert_eq!(request["model"], "test-model");
+    assert_eq!(
+        request["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .split("\n\n<cwd>")
+            .next(),
+        Some("Test system prompt")
+    );
+    assert_eq!(request["messages"][1]["content"], "summarize the fixture");
+    assert_eq!(request["temperature"], 0.2);
+    assert!(request.get("stop").is_none());
+    assert_eq!(request["stream"], true);
+    assert!(request.get("tools").is_none());
+    Ok(())
+}
+
+#[test]
+fn ask_tools_runs_bounded_terminal_calls_and_continues_the_provider_turn()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    fn request(stream: &mut std::net::TcpStream) -> std::io::Result<serde_json::Value> {
+        let mut bytes = Vec::new();
+        let mut chunk = [0; 2048];
+        let body_start;
+        loop {
+            let count = stream.read(&mut chunk)?;
+            if count == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "request ended before headers",
+                ));
+            }
+            bytes.extend_from_slice(&chunk[..count]);
+            if let Some(index) = bytes.windows(4).position(|part| part == b"\r\n\r\n") {
+                body_start = index + 4;
+                break;
+            }
+        }
+        let headers = String::from_utf8_lossy(&bytes[..body_start]).to_ascii_lowercase();
+        let length = headers
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("content-length:")?
+                    .trim()
+                    .parse::<usize>()
+                    .ok()
+            })
+            .unwrap_or(0);
+        while bytes.len() < body_start + length {
+            let count = stream.read(&mut chunk)?;
+            if count == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&chunk[..count]);
+        }
+        serde_json::from_slice(&bytes[body_start..body_start + length])
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+    }
+
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-ask-tools-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+    )));
+    let state_home = home.0.join(".caffeine-cli");
+    let global = state_home.join("config/.a0lite");
+    std::fs::create_dir_all(&global)?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let endpoint = format!("http://{}/v1", listener.local_addr()?);
+    std::fs::write(
+        global.join("config.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "provider":"fixture", "model":"test-model", "providers":{"fixture":{"url":endpoint,"key":"$MODEL_API_KEY"}}
+        }))?,
+    )?;
+
+    let server = std::thread::spawn(move || -> std::io::Result<Vec<serde_json::Value>> {
+        let mut requests = Vec::new();
+        for (index, command) in [
+            "printf unauthorized > denied.txt",
+            "printf tool-ok > result.txt; printf tool-ran",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (mut stream, _) = listener.accept()?;
+            requests.push(request(&mut stream)?);
+            let arguments = serde_json::to_string(&serde_json::json!({"command":command}))
+                .map_err(std::io::Error::other)?;
+            let call = serde_json::json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":format!("call-{index}"),"type":"function","function":{"name":"terminal","arguments":arguments}}]}}]});
+            let events = format!("data: {call}\n\ndata: [DONE]\n\n");
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{events}",
+                events.len()
+            )?;
+        }
+        let (mut final_stream, _) = listener.accept()?;
+        requests.push(request(&mut final_stream)?);
+        let events =
+            "data: {\"choices\":[{\"delta\":{\"content\":\"finished\"}}]}\n\ndata: [DONE]\n\n";
+        write!(
+            final_stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{events}",
+            events.len()
+        )?;
+        Ok(requests)
+    });
+
+    let denied = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["ask", "--jsonl", "must not execute a shell tool"])
+        .current_dir(&home.0)
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", &state_home)
+        .env("MODEL_API_KEY", "fixture-secret")
+        .output()?;
+    assert!(!denied.status.success());
+    assert!(!home.0.join("denied.txt").exists());
+
+    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["ask", "--tools", "--jsonl", "create a result file"])
+        .current_dir(&home.0)
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", &state_home)
+        .env("MODEL_API_KEY", "fixture-secret")
+        .output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(home.0.join("result.txt"))?,
+        "tool-ok"
+    );
+    let lines = String::from_utf8(output.stdout)?;
+    let events = lines
+        .lines()
+        .map(serde_json::from_str::<serde_json::Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert!(
+        events
+            .iter()
+            .any(|event| event["type"] == "tool_start" && event["name"] == "terminal")
+    );
+    assert!(events.iter().any(|event| event["type"] == "tool_result"
+        && event["result"].as_str().unwrap().contains("tool-ran")));
+    assert!(
+        events
+            .iter()
+            .any(|event| event["type"] == "text_delta" && event["text"] == "finished")
+    );
+    let requests = server.join().map_err(|_| "provider fixture panicked")??;
+    assert_eq!(requests.len(), 3);
+    assert!(requests[0].get("tools").is_none());
+    assert_eq!(requests[1]["tools"][0]["function"]["name"], "terminal");
+    assert!(
+        requests[2]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|message| message["role"] == "tool"
+                && message["content"].as_str().unwrap().contains("tool-ran"))
     );
     Ok(())
 }
@@ -189,26 +473,23 @@ fn models_command_uses_the_native_snapshot_and_process_environment_precedence()
 
 #[cfg(unix)]
 #[test]
-fn interactive_start_uses_the_installed_compatibility_runtime()
+fn bare_start_reports_missing_native_interactive_support_without_fallback()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::os::unix::fs::PermissionsExt;
 
     let home = TempHome(std::env::temp_dir().join(format!(
-        "caffeine-compat-launch-{}-{}",
+        "caffeine-no-fallback-{}-{}",
         std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()
     )));
     let bin = home.0.join("bin");
     std::fs::create_dir_all(&bin)?;
-    let compatibility = bin.join("a0lite");
+    let python_runtime = bin.join("a0lite");
     std::fs::write(
-        &compatibility,
-        "#!/bin/sh\nprintf 'compatibility-runtime-started\\n'\nprintf 'argument-count=%s\\n' \"$#\"\nfor argument do printf 'argument=%s\\n' \"$argument\"; done\nexit 23\n",
+        &python_runtime,
+        "#!/bin/sh\nprintf 'unexpected fallback\\n'\n",
     )?;
-    std::fs::set_permissions(&compatibility, std::fs::Permissions::from_mode(0o755))?;
+    std::fs::set_permissions(&python_runtime, std::fs::Permissions::from_mode(0o755))?;
 
     let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
         .env("PATH", &bin)
@@ -217,160 +498,131 @@ fn interactive_start_uses_the_installed_compatibility_runtime()
         .current_dir(&home.0)
         .output()?;
 
-    assert_eq!(output.status.code(), Some(23));
-    assert_eq!(
-        output.stdout,
-        b"compatibility-runtime-started\nargument-count=1\nargument=--isolated\n"
-    );
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Error[interactive_not_implemented]"));
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("unexpected fallback"));
     Ok(())
 }
 
-#[cfg(unix)]
 #[test]
-fn unsupported_commands_keep_their_arguments_in_compatibility_mode()
--> Result<(), Box<dyn std::error::Error>> {
-    use std::os::unix::fs::PermissionsExt;
-
+fn unsupported_commands_fail_with_a_stable_error_code() -> Result<(), Box<dyn std::error::Error>> {
     let home = TempHome(std::env::temp_dir().join(format!(
-        "caffeine-compat-command-{}-{}",
+        "caffeine-unsupported-command-{}-{}",
         std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()
     )));
-    let bin = home.0.join("bin");
-    std::fs::create_dir_all(&bin)?;
-    let compatibility = bin.join("a0lite");
-    std::fs::write(
-        &compatibility,
-        "#!/bin/sh\nfor argument do printf 'argument=%s\\n' \"$argument\"; done\nexit 23\n",
-    )?;
-    std::fs::set_permissions(&compatibility, std::fs::Permissions::from_mode(0o755))?;
+    std::fs::create_dir_all(&home.0)?;
 
     let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
         .args(["model", "fixture-model"])
-        .env("PATH", &bin)
         .env("HOME", &home.0)
         .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
         .current_dir(&home.0)
         .output()?;
 
-    assert_eq!(output.status.code(), Some(23));
-    assert_eq!(output.stdout, b"argument=model\nargument=fixture-model\n");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Error[unsupported_command]"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("caffeine help --json"));
     Ok(())
 }
 
-#[cfg(unix)]
 #[test]
-fn models_command_forwards_nonlocal_session_targets() -> Result<(), Box<dyn std::error::Error>> {
-    use std::os::unix::fs::PermissionsExt;
-
+fn status_json_reports_supported_and_unavailable_capabilities()
+-> Result<(), Box<dyn std::error::Error>> {
     let home = TempHome(std::env::temp_dir().join(format!(
-        "caffeine-models-session-{}-{}",
+        "caffeine-status-{}-{}",
         std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()
     )));
-    let bin = home.0.join("bin");
-    std::fs::create_dir_all(&bin)?;
-    let compatibility = bin.join("a0lite");
-    std::fs::write(
-        &compatibility,
-        "#!/bin/sh\nfor argument do printf 'argument=%s\\n' \"$argument\"; done\nexit 23\n",
-    )?;
-    std::fs::set_permissions(&compatibility, std::fs::Permissions::from_mode(0o755))?;
+    std::fs::create_dir_all(&home.0)?;
+    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["status", "--json"])
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
+        .current_dir(&home.0)
+        .output()?;
 
+    assert!(output.status.success());
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(value["runtime_status"], "ready");
+    assert_eq!(value["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(value["capabilities"]["one_shot_chat"], true);
+    assert_eq!(value["capabilities"]["interactive_chat"], false);
+    assert_eq!(value["capabilities"]["tool_execution"], true);
+    assert_eq!(
+        value["capabilities"]["tool_execution_requires_ask_tools"],
+        true
+    );
+    assert_eq!(value["capabilities"]["process_handoff"], false);
+    Ok(())
+}
+
+#[test]
+fn ask_jsonl_reports_missing_credentials_as_a_machine_error_event()
+-> Result<(), Box<dyn std::error::Error>> {
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-ask-error-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()
+    )));
+    let config = home.0.join(".caffeine-cli/config/.a0lite");
+    std::fs::create_dir_all(&config)?;
+    std::fs::write(
+        config.join("config.json"),
+        r#"{"provider":"fixture","model":"test-model","providers":{"fixture":{"url":"http://127.0.0.1:1/v1","key":"$MISSING_FIXTURE_KEY"}}}"#,
+    )?;
+    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["ask", "--jsonl", "hello"])
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
+        .env_remove("MISSING_FIXTURE_KEY")
+        .current_dir(&home.0)
+        .output()?;
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stderr.is_empty());
+    let event: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(event["type"], "error");
+    assert_eq!(event["code"], "missing_credential");
+    assert_eq!(event["retryable"], false);
+    assert!(
+        event["message"]
+            .as_str()
+            .unwrap()
+            .contains("MISSING_FIXTURE_KEY")
+    );
+    Ok(())
+}
+
+#[test]
+fn session_routing_fails_explicitly() -> Result<(), Box<dyn std::error::Error>> {
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-session-routing-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()
+    )));
+    std::fs::create_dir_all(&home.0)?;
     let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
         .args(["--session=existing", "models", "--json"])
-        .env("PATH", &bin)
         .env("HOME", &home.0)
         .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
         .current_dir(&home.0)
         .output()?;
 
-    assert_eq!(output.status.code(), Some(23));
-    assert_eq!(
-        output.stdout,
-        b"argument=--session=existing\nargument=models\nargument=--json\n"
-    );
-    Ok(())
-}
-
-#[cfg(unix)]
-#[test]
-fn interactive_start_reports_a_missing_compatibility_runtime()
--> Result<(), Box<dyn std::error::Error>> {
-    let home = TempHome(std::env::temp_dir().join(format!(
-        "caffeine-compat-missing-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-    )));
-    let empty_path = home.0.join("empty-path");
-    std::fs::create_dir_all(&empty_path)?;
-
-    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
-        .env("PATH", &empty_path)
-        .env("HOME", &home.0)
-        .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
-        .current_dir(&home.0)
-        .output()?;
-
-    assert_eq!(output.status.code(), Some(127));
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
     assert!(
-        String::from_utf8_lossy(&output.stderr)
-            .contains("Could not start the A0 Lite compatibility runtime")
+        String::from_utf8_lossy(&output.stderr).contains("Error[session_routing_not_implemented]")
     );
     Ok(())
 }
 
 #[cfg(unix)]
 #[test]
-fn amortyx_compatibility_mode_uses_the_credential_aware_launcher()
--> Result<(), Box<dyn std::error::Error>> {
-    use std::os::unix::fs::PermissionsExt;
-
-    let home = TempHome(std::env::temp_dir().join(format!(
-        "caffeine-amortyx-compat-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-    )));
-    let bin = home.0.join("bin");
-    std::fs::create_dir_all(&bin)?;
-    let compatibility = bin.join("a0lite-amortyx");
-    std::fs::write(
-        &compatibility,
-        "#!/bin/sh\nprintf 'amortyx-runtime-started\\n'\nprintf 'argument-count=%s\\n' \"$#\"\nfor argument do printf 'argument=%s\\n' \"$argument\"; done\nexit 23\n",
-    )?;
-    std::fs::set_permissions(&compatibility, std::fs::Permissions::from_mode(0o755))?;
-
-    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
-        .env("PATH", &bin)
-        .env("HOME", &home.0)
-        .env("CAFFEINE_HOME", home.0.join(".caffeine-amortyx"))
-        .env("CAFFEINE_COMPAT_PROVIDER", "amortyx")
-        .current_dir(&home.0)
-        .output()?;
-
-    assert_eq!(output.status.code(), Some(23));
-    assert_eq!(
-        output.stdout,
-        b"amortyx-runtime-started\nargument-count=1\nargument=--isolated\n"
-    );
-    Ok(())
-}
-
-#[cfg(unix)]
-#[test]
-fn amortyx_wrapper_marks_the_credential_aware_handoff() -> Result<(), Box<dyn std::error::Error>> {
+fn local_amortyx_wrapper_sets_provider_and_isolated_state() -> Result<(), Box<dyn std::error::Error>>
+{
     use std::os::unix::fs::PermissionsExt;
 
     let home = TempHome(std::env::temp_dir().join(format!(
@@ -396,12 +648,13 @@ fn amortyx_wrapper_marks_the_credential_aware_handoff() -> Result<(), Box<dyn st
         .env("PATH", &bin)
         .env("HOME", &home.0)
         .env("CAFFEINE_AMORTYX_HOME", home.0.join("isolated-amortyx"))
+        .env_remove("CAFFEINE_COMPAT_PROVIDER")
         .output()?;
 
     assert!(output.status.success());
     assert_eq!(
         output.stdout,
-        b"provider=amortyx\nargument=--config={\"provider\":\"amortyx\",\"model\":\"amortyx-agent\"}\nargument=pipe\nargument=--check\n"
+        b"provider=unset\nargument=--config={\"provider\":\"amortyx\",\"model\":\"amortyx-agent\"}\nargument=pipe\nargument=--check\n"
     );
     Ok(())
 }

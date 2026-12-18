@@ -2,11 +2,11 @@
 
 | Path | Owner and purpose |
 |---|---|
-| `src/` | Caffeine-cli Rust runtime and Rust-specific contracts. `main.rs` is the entry point; `lib.rs` exports tested modules. |
+| `src/` | Caffeine-cli Rust runtime and Rust-specific contracts. `main.rs` is the entry point; `lib.rs` exports runtime modules including agent and terminal boundaries. |
 | `a0lite/` | Retained A0 Lite Python behavioral reference. Do not treat it as Caffeine-cli product architecture or update it wholesale from A0 Lite. |
 | `tests/` | Python reference contracts, Rust process-level parity fixtures, and opt-in benchmarks. |
 | `docs/` | Project map, conventions, agent workflow, delivery plan and upstream audit. |
-| `.github/workflows/` | Pull-request CI and official Linux x86_64 prototype releases from verified commit tags. |
+| `.github/workflows/` | Pull-request CI and official platform releases from verified commit tags. |
 | `.a0lite/`, `bin/` | Repo-backed config and the existing Python Amortyx launcher. They do not configure the Rust runtime yet. |
 | `Cargo.toml`, `Cargo.lock` | Rust package metadata, runtime dependencies and release profile. |
 | `pyproject.toml`, `uv.lock` | Python reference test environment; not the Caffeine-cli release package. |

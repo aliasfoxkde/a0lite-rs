@@ -11,7 +11,9 @@ Own the repository quality plan, audit records, and project guidance that does n
 - `CONVENTIONS.md` owns naming, dependency, benchmark and parity practices.
 - `AI_WORKFLOW.md` owns the repeatable agent change and verification sequence.
 - `QUALITY_PLAN.md` tracks audit findings, quality targets, work status, and phase acceptance gates.
+- `EXECUTION_PLAN.md` owns the end-to-end delivery phases, concrete tasks, deliverables and exit gates.
 - `UPSTREAM_AUDIT.md` records reviewed changes from the original A0 Lite source and their Rust port/defer decisions.
+- `SECURITY_MODEL.md` owns the shipped runtime boundaries, repository controls, and known security limits.
 
 ## Local Contracts
 

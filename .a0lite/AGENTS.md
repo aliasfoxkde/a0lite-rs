@@ -14,7 +14,7 @@ Repo-backed A0 Lite provider defaults and the `a0lite-amortyx` launcher.
 
 - The installed A0 Lite remains independent. These settings apply when its working directory is this checkout and the checkout is trusted.
 - Amortyx credentials come from `~/.config/amortyx/claude-amortyx.env` at launch; never copy them into tracked files.
-- Rust launch wrappers are separate and do not yet send provider requests; see [`../bin/AGENTS.md`](../bin/AGENTS.md).
+- These settings belong to the retained Python reference and are not read by native Rust. The local Rust wrapper owns its separate `CAFFEINE_HOME`; see [`../bin/AGENTS.md`](../bin/AGENTS.md).
 - Fedora and T5500 entries use the user supplied `192.168.0.x:8082/v1` endpoints. They are not assumed live until an API request succeeds.
 - MiniMax uses the installed `MINIMAX_API_KEY` environment variable and the bundled MiniMax provider preset.
 
