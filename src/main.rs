@@ -225,7 +225,8 @@ fn main() -> ExitCode {
     let launch = match caffeine_cli::cli::parse_args(args) {
         Ok(launch) => launch,
         Err(error) => {
-            return fail("invalid_arguments", &error, false, ErrorOutput::Human, 1);
+            eprintln!("Error: {error}");
+            return ExitCode::FAILURE;
         }
     };
     if launch.command.is_empty() {
