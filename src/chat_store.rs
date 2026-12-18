@@ -1,5 +1,4 @@
 use serde_json::{Value, json};
-#[cfg(unix)]
 use std::fs::File;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -17,6 +16,7 @@ pub struct Chat {
     pub id: String,
     pub messages: Vec<Value>,
     folder: PathBuf,
+    _lock: File,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +56,7 @@ impl Chat {
             match fs::create_dir(&folder) {
                 Ok(()) => {
                     set_private_dir(&folder)?;
+                    let lock = acquire_chat_lock(&root, &id)?;
                     let created = SystemTime::now()
                         .duration_since(UNIX_EPOCH)
                         .unwrap_or_default()
@@ -69,6 +70,7 @@ impl Chat {
                         id,
                         messages: Vec::new(),
                         folder,
+                        _lock: lock,
                     });
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -92,6 +94,7 @@ impl Chat {
         {
             return Err("chat path must be a directory".to_owned());
         }
+        let lock = acquire_chat_lock(&root, id)?;
         let metadata_file = folder.join("meta.json");
         reject_symlink(&metadata_file)?;
         let metadata = read_limited(&metadata_file)?;
@@ -109,6 +112,7 @@ impl Chat {
                     id: id.to_owned(),
                     messages: Vec::new(),
                     folder,
+                    _lock: lock,
                 });
             }
             Err(error) => return Err(format!("{}: {error}", messages_file.display())),
@@ -136,6 +140,7 @@ impl Chat {
             id: id.to_owned(),
             messages,
             folder,
+            _lock: lock,
         })
     }
 
@@ -180,6 +185,9 @@ pub fn list_chats(state_home: &Path) -> Result<Vec<ChatInfo>, String> {
     for entry in fs::read_dir(&root).map_err(|error| format!("{}: {error}", root.display()))? {
         let entry = entry.map_err(|error| format!("{}: {error}", root.display()))?;
         let name = entry.file_name().to_string_lossy().into_owned();
+        if name == ".locks" {
+            continue;
+        }
         if !valid_id(&name) {
             return Err(format!("invalid chat entry in {}", root.display()));
         }
@@ -233,6 +241,7 @@ pub fn clear_chat(state_home: &Path, id: &str) -> Result<(), String> {
     {
         return Err("chat path must be a directory".to_owned());
     }
+    let _lock = acquire_chat_lock(&root, id)?;
     let metadata_path = folder.join("meta.json");
     let metadata = read_limited(&metadata_path)?;
     let metadata: Value = serde_json::from_slice(&metadata)
@@ -244,6 +253,51 @@ pub fn clear_chat(state_home: &Path, id: &str) -> Result<(), String> {
     }
     fs::remove_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     sync_directory(&root).map_err(|error| format!("{}: {error}", root.display()))
+}
+
+fn acquire_chat_lock(root: &Path, id: &str) -> Result<File, String> {
+    let lock_root = root.join(".locks");
+    match fs::symlink_metadata(&lock_root) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            return Err("chat lock root must be a real directory".to_owned());
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir(&lock_root)
+                .map_err(|error| format!("{}: {error}", lock_root.display()))?;
+            set_private_dir(&lock_root)?;
+        }
+        Err(error) => return Err(format!("{}: {error}", lock_root.display())),
+    }
+    let path = lock_root.join(format!("{id}.lock"));
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            return Err("chat lock must be a regular file".to_owned());
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    }
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options
+        .open(&path)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            return Err(format!("chat {id} is already open"));
+        }
+        Err(std::fs::TryLockError::Error(error)) => {
+            return Err(format!("could not lock chat {id}: {error}"));
+        }
+    }
+    Ok(file)
 }
 
 fn chat_root(state_home: &Path) -> Result<PathBuf, String> {
@@ -379,8 +433,11 @@ mod tests {
             .push(json!({"role":"system","content":"private prompt"}));
         chat.messages.push(json!({"role":"user","content":"hello"}));
         chat.save().unwrap();
-        let loaded = Chat::open(&temp.0.join("state"), &chat.id).unwrap();
-        assert_eq!(loaded.messages, chat.messages);
+        let id = chat.id.clone();
+        let expected = chat.messages.clone();
+        drop(chat);
+        let loaded = Chat::open(&temp.0.join("state"), &id).unwrap();
+        assert_eq!(loaded.messages, expected);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -424,11 +481,13 @@ mod tests {
         let first = Chat::create(&state, &temp.0).unwrap();
         let second = Chat::create(&state, &temp.0).unwrap();
         assert_eq!(list_chats(&state).unwrap().len(), 2);
-        clear_chat(&state, &first.id).unwrap();
+        let first_id = first.id.clone();
+        drop(first);
+        clear_chat(&state, &first_id).unwrap();
         let remaining = list_chats(&state).unwrap();
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0].id, second.id);
-        assert!(Chat::open(&state, &first.id).is_err());
+        assert!(Chat::open(&state, &first_id).is_err());
         assert!(clear_chat(&state, "../outside").is_err());
     }
 
@@ -438,8 +497,34 @@ mod tests {
         let state = temp.0.join("state");
         let chat = Chat::create(&state, &temp.0).unwrap();
         fs::write(chat.folder.join("messages.jsonl"), b"{broken\n").unwrap();
-        assert!(Chat::open(&state, &chat.id).is_err());
-        clear_chat(&state, &chat.id).unwrap();
+        let id = chat.id.clone();
+        assert!(
+            Chat::open(&state, &id)
+                .unwrap_err()
+                .to_string()
+                .contains("already open")
+        );
+        drop(chat);
+        assert!(Chat::open(&state, &id).is_err());
+        clear_chat(&state, &id).unwrap();
         assert!(list_chats(&state).unwrap().is_empty());
+    }
+
+    #[test]
+    fn only_one_process_can_hold_a_chat_at_a_time() {
+        let temp = TempDir::new();
+        let state = temp.0.join("state");
+        let chat = Chat::create(&state, &temp.0).unwrap();
+        let error = Chat::open(&state, &chat.id).unwrap_err();
+        assert!(error.to_string().contains("already open"));
+        assert!(
+            clear_chat(&state, &chat.id)
+                .unwrap_err()
+                .contains("already open")
+        );
+        let id = chat.id.clone();
+        drop(chat);
+        let resumed = Chat::open(&state, &id).unwrap();
+        assert_eq!(resumed.id, id);
     }
 }
