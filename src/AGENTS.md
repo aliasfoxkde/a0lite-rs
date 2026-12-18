@@ -28,7 +28,7 @@ Native Caffeine-cli runtime, developed alongside the retained Python A0 Lite beh
 - Plugin approval is bound to an immutable source revision and content hash; requested capabilities are separately granted by the user and default to denied.
 - Keep model prompts unchanged until task-quality and token measurements show a safe improvement.
 - Keep local Python reference state and Caffeine-cli state separate; the native default home must never alias `~/.a0lite`.
-- Bare `caffeine` starts `a0lite --isolated`; currently unsupported commands are forwarded to `a0lite` unchanged. This temporary path requires the Python runtime and shares its provider configuration and chat store. Do not describe it as native Rust parity.
+- Bare `caffeine` starts `a0lite --isolated`; currently unsupported commands are forwarded to `a0lite` unchanged. When `CAFFEINE_COMPAT_PROVIDER=amortyx`, the handoff uses `a0lite-amortyx` so its existing launcher loads credentials. This temporary path requires the Python runtime and shares its provider configuration and chat store. Do not describe it as native Rust parity.
 - `CAFFEINE_HOME` overrides the native state home; otherwise it is `$HOME/.caffeine-cli`. The native binary ignores `A0LITE_HOME`; its compatibility subprocess inherits it as the Python runtime's state override.
 - Startup loads trusted config roots once and overlays `--config` into the process snapshot. `.env` values remain in the snapshot and are never printed.
 - AI/automation adapters use bounded machine-readable events and the shared runtime; do not add unbounded transcript dumps to default responses.

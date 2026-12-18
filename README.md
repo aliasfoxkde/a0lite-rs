@@ -14,9 +14,12 @@ install -m 0755 caffeine-linux-x86_64 ~/.local/bin/caffeine
 install -m 0755 caffeine-amortyx ~/.local/bin/caffeine-amortyx
 caffeine --version
 caffeine pipe --check
+caffeine
 ```
 
-Native Rust state uses a separate `$HOME/.caffeine-cli` directory. The compatibility runtime uses A0 Lite's state and credentials; bare startup creates an isolated chat configuration. Neither launcher replaces `a0lite` or `a0`. `caffeine-amortyx` preselects Amortyx for the compatibility runtime; native Rust provider requests are not implemented yet.
+Bare `caffeine` opens an interactive session through the installed A0 Lite compatibility runtime.
+
+Native Rust state uses a separate `$HOME/.caffeine-cli` directory. The compatibility runtime uses A0 Lite's state and credentials; bare startup creates an isolated chat configuration. Neither launcher replaces `a0lite` or `a0`. `caffeine-amortyx` routes through the installed credential-aware `a0lite-amortyx` launcher until native Rust provider requests are implemented.
 
 ## Build and verify
 

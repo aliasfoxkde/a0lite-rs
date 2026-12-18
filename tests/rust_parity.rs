@@ -204,6 +204,83 @@ fn interactive_start_reports_a_missing_compatibility_runtime()
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn amortyx_compatibility_mode_uses_the_credential_aware_launcher()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-amortyx-compat-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    )));
+    let bin = home.0.join("bin");
+    std::fs::create_dir_all(&bin)?;
+    let compatibility = bin.join("a0lite-amortyx");
+    std::fs::write(
+        &compatibility,
+        "#!/bin/sh\nprintf 'amortyx-runtime-started\\n'\nprintf 'argument-count=%s\\n' \"$#\"\nfor argument do printf 'argument=%s\\n' \"$argument\"; done\nexit 23\n",
+    )?;
+    std::fs::set_permissions(&compatibility, std::fs::Permissions::from_mode(0o755))?;
+
+    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .env("PATH", &bin)
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", home.0.join(".caffeine-amortyx"))
+        .env("CAFFEINE_COMPAT_PROVIDER", "amortyx")
+        .current_dir(&home.0)
+        .output()?;
+
+    assert_eq!(output.status.code(), Some(23));
+    assert_eq!(
+        output.stdout,
+        b"amortyx-runtime-started\nargument-count=1\nargument=--isolated\n"
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn amortyx_wrapper_marks_the_credential_aware_handoff() -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-amortyx-wrapper-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    )));
+    let bin = home.0.join("bin");
+    std::fs::create_dir_all(&bin)?;
+    let caffeine = bin.join("caffeine");
+    std::fs::write(
+        &caffeine,
+        "#!/bin/sh\nprintf 'provider=%s\\n' \"${CAFFEINE_COMPAT_PROVIDER:-unset}\"\nfor argument do printf 'argument=%s\\n' \"$argument\"; done\n",
+    )?;
+    std::fs::set_permissions(&caffeine, std::fs::Permissions::from_mode(0o755))?;
+
+    let wrapper = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("bin/caffeine-amortyx");
+    let output = Command::new(wrapper)
+        .args(["pipe", "--check"])
+        .env("PATH", &bin)
+        .env("HOME", &home.0)
+        .env("CAFFEINE_AMORTYX_HOME", home.0.join("isolated-amortyx"))
+        .output()?;
+
+    assert!(output.status.success());
+    assert_eq!(
+        output.stdout,
+        b"provider=amortyx\nargument=--config={\"provider\":\"amortyx\",\"model\":\"amortyx-agent\"}\nargument=pipe\nargument=--check\n"
+    );
+    Ok(())
+}
+
 #[test]
 fn config_roots_match_python_precedence_and_project_trust() -> Result<(), Box<dyn std::error::Error>>
 {
