@@ -19,6 +19,12 @@ const COMMANDS: &[CommandInfo] = &[
         status: "implemented",
     },
     CommandInfo {
+        name: "chat",
+        arguments: &["--tools", "--jsonl", "[<id>]"],
+        summary: "Start or resume a persistent interactive chat; shell access requires --tools.",
+        status: "implemented",
+    },
+    CommandInfo {
         name: "models",
         arguments: &["--json"],
         summary: "List models from the configured OpenAI-compatible provider.",

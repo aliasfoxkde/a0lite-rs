@@ -21,7 +21,7 @@
 ## Tests and docs
 
 - Python contract suite: `uv run python -m unittest discover -t . tests`.
-- Rust format, tests and Clippy: managed Harness profiles `cargo-fmt`, `cargo-test`, `cargo-clippy`.
+- Rust format, tests and Clippy: managed Harness profiles `a0lite-rust-fmt`, `a0lite-rust-tests`, and `a0lite-rust-clippy`; release build profile `cargo-build-release`.
 - A test must isolate `HOME`, `CAFFEINE_HOME` and all temp files; never use the installed A0 Lite home.
 - Update the owning `AGENTS.md`, docs map and acceptance plan whenever a stable contract changes. Keep implementation status explicit: implemented, partial, planned, deferred or blocked.
 - GitHub releases use `v<semver>.<commit-hash>`; Cargo versions remain valid three-part SemVer.
