@@ -44,7 +44,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="Linux x86_64 prototype binary and Amortyx config wrapper for evaluation. Native Rust supports --version, bounded help, launch-option validation, and pipe --check. Bare startup and unported commands hand off to the installed a0lite compatibility runtime; a0lite must be installed. This is an official release of an incomplete native port, not a feature-parity or cross-platform-stability claim. See the repository README for current scope."
+          notes="Linux x86_64 prototype binary and Amortyx config wrapper for evaluation. Native Rust supports --version, bounded help, launch-option validation, pipe --check, and models [--json] for configured OpenAI-compatible providers. Bare startup and unported commands hand off to the installed a0lite compatibility runtime; a0lite must be installed. Agent turns, command parity, and native Amortyx credential handoff remain incomplete. This is an official release of an incomplete native port, not a feature-parity or cross-platform-stability claim. See the repository README for current scope."
           gh release create "$GITHUB_REF_NAME" \
             dist/caffeine-linux-x86_64 dist/caffeine-amortyx dist/SHA256SUMS \
             --title "$GITHUB_REF_NAME" \

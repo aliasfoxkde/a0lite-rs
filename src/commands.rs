@@ -13,6 +13,12 @@ const COMMANDS: &[CommandInfo] = &[
         status: "implemented",
     },
     CommandInfo {
+        name: "models",
+        arguments: &["--json"],
+        summary: "List models from the configured OpenAI-compatible provider.",
+        status: "implemented",
+    },
+    CommandInfo {
         name: "pipe",
         arguments: &["--check"],
         summary: "Report the pipe protocol version without starting a session.",
@@ -32,7 +38,7 @@ const LAUNCH_OPTIONS: &[OptionInfo] = &[
     },
     OptionInfo {
         name: "--config=<json-object>",
-        behavior: "Load process-local config overrides; no current command consumes settings.",
+        behavior: "Load process-local config overrides; the models command reads provider settings.",
     },
     OptionInfo {
         name: "--isolated",

@@ -82,13 +82,14 @@ fn help_json_lists_only_supported_commands_and_states_limits()
     assert_eq!(document["name"], "caffeine");
     assert_eq!(document["status"], "prototype");
     let commands = document["commands"].as_array().unwrap();
-    assert_eq!(commands.len(), 2);
+    assert_eq!(commands.len(), 3);
     assert!(
         commands
             .iter()
             .all(|command| command["status"] == "implemented")
     );
     assert!(commands.iter().any(|command| command["name"] == "pipe"));
+    assert!(commands.iter().any(|command| command["name"] == "models"));
     assert!(
         document["launch_options"]
             .as_array()
@@ -97,6 +98,92 @@ fn help_json_lists_only_supported_commands_and_states_limits()
             .any(|option| option["name"] == "--session=<id>"
                 && option["behavior"] == "Parsed only; session forwarding is not implemented.")
     );
+    Ok(())
+}
+
+#[test]
+fn models_command_uses_the_native_snapshot_and_process_environment_precedence()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-models-command-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    )));
+    std::fs::create_dir_all(&home.0)?;
+    let state_home = home.0.join(".caffeine-cli");
+    let global = state_home.join("config/.a0lite");
+    std::fs::create_dir_all(&global)?;
+
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let endpoint = format!("http://{}/v1", listener.local_addr()?);
+    std::fs::write(
+        global.join("config.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "provider": "fixture",
+            "providers": {"fixture": {
+                "url": endpoint,
+                "key": "$MODEL_API_KEY",
+                "headers": {"X-Fixture": "$EXTRA_HEADER"}
+            }}
+        }))?,
+    )?;
+    std::fs::write(
+        global.join(".env"),
+        "MODEL_API_KEY=file-token\nEXTRA_HEADER=file-header\n",
+    )?;
+
+    let server = std::thread::spawn(move || -> std::io::Result<String> {
+        let (mut stream, _) = listener.accept()?;
+        let mut request = Vec::new();
+        let mut buffer = [0_u8; 2048];
+        loop {
+            let count = stream.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            request.extend_from_slice(&buffer[..count]);
+            if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                break;
+            }
+        }
+        let response_body = r#"{"data":[{"id":"b"},{"id":"a"}]}"#;
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            response_body.len(),
+            response_body
+        )?;
+        Ok(String::from_utf8_lossy(&request).into_owned())
+    });
+
+    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["models", "--json"])
+        .current_dir(&home.0)
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", &state_home)
+        .env("MODEL_API_KEY", "process-token")
+        .env("EXTRA_HEADER", "process-header")
+        .output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(document["provider"], "fixture");
+    assert_eq!(document["models"], serde_json::json!(["a", "b"]));
+    let request = server.join().expect("fixture server panicked")?;
+    let request = request.to_ascii_lowercase();
+    assert!(request.starts_with("get /v1/models http/1.1"));
+    assert!(request.contains("authorization: bearer process-token"));
+    assert!(request.contains("x-fixture: process-header"));
     Ok(())
 }
 
@@ -171,6 +258,44 @@ fn unsupported_commands_keep_their_arguments_in_compatibility_mode()
 
     assert_eq!(output.status.code(), Some(23));
     assert_eq!(output.stdout, b"argument=model\nargument=fixture-model\n");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn models_command_forwards_nonlocal_session_targets() -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-models-session-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    )));
+    let bin = home.0.join("bin");
+    std::fs::create_dir_all(&bin)?;
+    let compatibility = bin.join("a0lite");
+    std::fs::write(
+        &compatibility,
+        "#!/bin/sh\nfor argument do printf 'argument=%s\\n' \"$argument\"; done\nexit 23\n",
+    )?;
+    std::fs::set_permissions(&compatibility, std::fs::Permissions::from_mode(0o755))?;
+
+    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["--session=existing", "models", "--json"])
+        .env("PATH", &bin)
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
+        .current_dir(&home.0)
+        .output()?;
+
+    assert_eq!(output.status.code(), Some(23));
+    assert_eq!(
+        output.stdout,
+        b"argument=--session=existing\nargument=models\nargument=--json\n"
+    );
     Ok(())
 }
 
