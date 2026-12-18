@@ -14,10 +14,21 @@ const CONTEXT_FILES_LIMIT: usize = 64;
 const SKILL_FILE_LIMIT: usize = 64 * 1024;
 const SKILL_COUNT_LIMIT: usize = 256;
 const SKILL_DESCRIPTION_LIMIT: usize = 500;
+const TOOL_ROUND_LIMIT: usize = 12;
+const TOOL_CALL_LIMIT: usize = 24;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum TurnEvent {
     TextDelta(String),
+    ToolStart {
+        id: String,
+        name: String,
+    },
+    ToolResult {
+        id: String,
+        name: String,
+        result: String,
+    },
     Completed {
         provider: String,
         model: String,
@@ -38,6 +49,7 @@ pub fn run_turn<F>(
     snapshot: &Snapshot,
     system_prompt: String,
     input: &str,
+    allow_tools: bool,
     mut emit: F,
 ) -> Result<TurnResult, ProviderError>
 where
@@ -62,33 +74,82 @@ where
         crate::config::merge(&mut selected_provider.body, model_body);
         strip_unset(&mut selected_provider.body);
     }
-    let messages = vec![
+    let mut messages = vec![
         json!({"role":"system","content":system_prompt}),
         json!({"role":"user","content":input}),
     ];
-    let reply = selected_provider.chat_completions(
-        model,
-        &messages,
-        &[],
-        &snapshot.environment,
-        |text| emit(TurnEvent::TextDelta(text.to_owned())),
-        || {},
-    )?;
-    if reply
-        .message
-        .get("tool_calls")
-        .and_then(Value::as_array)
-        .is_some_and(|calls| !calls.is_empty())
-    {
+    let tools = if allow_tools {
+        terminal_schema()
+    } else {
+        Vec::new()
+    };
+    let mut usage = Value::Object(serde_json::Map::new());
+    let mut tool_calls_run = 0;
+    let mut completed = false;
+    for round in 0..=TOOL_ROUND_LIMIT {
+        let reply = selected_provider.chat_completions(
+            model,
+            &messages,
+            &tools,
+            &snapshot.environment,
+            |text| emit(TurnEvent::TextDelta(text.to_owned())),
+            || {},
+        )?;
+        merge_usage(&mut usage, &reply.usage);
+        messages.push(reply.message.clone());
+        let calls = reply.message.get("tool_calls").and_then(Value::as_array);
+        let Some(calls) = calls.filter(|calls| !calls.is_empty()) else {
+            completed = true;
+            break;
+        };
+        if !allow_tools {
+            return Err(ProviderError {
+                kind: FailureKind::Permanent,
+                message: "provider requested tools; rerun with `ask --tools` to authorize local shell execution".to_owned(),
+            });
+        }
+        if round == TOOL_ROUND_LIMIT || tool_calls_run + calls.len() > TOOL_CALL_LIMIT {
+            return Err(ProviderError {
+                kind: FailureKind::Permanent,
+                message: "tool execution limit reached for this turn".to_owned(),
+            });
+        }
+        for call in calls {
+            tool_calls_run += 1;
+            let id = call
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let function = call.get("function").and_then(Value::as_object);
+            let name = function
+                .and_then(|value| value.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            emit(TurnEvent::ToolStart {
+                id: id.clone(),
+                name: name.clone(),
+            });
+            let result = invoke_tool(&name, function.and_then(|value| value.get("arguments")));
+            emit(TurnEvent::ToolResult {
+                id: id.clone(),
+                name,
+                result: result.clone(),
+            });
+            messages.push(json!({"role":"tool","tool_call_id":id,"content":result}));
+        }
+    }
+    if !completed {
         return Err(ProviderError {
             kind: FailureKind::Permanent,
-            message: "the native one-shot turn cannot execute tools yet".to_owned(),
+            message: "agent turn limit reached".to_owned(),
         });
     }
     let result = TurnResult {
         provider: provider.name.clone(),
         model: model.to_owned(),
-        usage: reply.usage,
+        usage,
     };
     emit(TurnEvent::Completed {
         provider: result.provider.clone(),
@@ -96,6 +157,74 @@ where
         usage: result.usage.clone(),
     });
     Ok(result)
+}
+
+fn terminal_schema() -> Vec<Value> {
+    vec![json!({"type":"function","function":{
+        "name":"terminal",
+        "description":"Run one non-interactive shell command in the current working directory. Each call starts a fresh shell with no stdin. The command limit is 64 KiB, output is capped at 64 KiB per stream, and the deadline is 120 seconds.",
+        "parameters":{"type":"object","properties":{"command":{"type":"string","description":"Shell command or script"}},"required":["command"],"additionalProperties":false}
+    }})]
+}
+
+fn invoke_tool(name: &str, arguments: Option<&Value>) -> String {
+    if name != "terminal" {
+        return format!("Error: unknown tool {name:?}; available tool: terminal");
+    }
+    let args: Value = match arguments.and_then(Value::as_str).unwrap_or("{}").parse() {
+        Ok(args) => args,
+        Err(_) => return "Error: tool arguments must be a JSON object".to_owned(),
+    };
+    let Some(command) = args.get("command").and_then(Value::as_str) else {
+        return "Error: terminal requires a string `command`".to_owned();
+    };
+    if command.len() > 64 * 1024 {
+        return "Error: terminal command exceeded the 64 KiB limit".to_owned();
+    }
+    match crate::terminal::run(command) {
+        Ok(result) => result,
+        Err(error) => format!("Error: {error}"),
+    }
+}
+
+fn merge_usage(total: &mut Value, next: &Value) {
+    let (Some(total), Some(next)) = (total.as_object_mut(), next.as_object()) else {
+        return;
+    };
+    for (key, value) in next {
+        if let Some(number) = value.as_u64() {
+            let sum = total
+                .get(key)
+                .and_then(Value::as_u64)
+                .unwrap_or_default()
+                .saturating_add(number);
+            total.insert(key.clone(), json!(sum));
+        } else {
+            total.insert(key.clone(), value.clone());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tool_tests {
+    use super::invoke_tool;
+    use serde_json::json;
+
+    #[test]
+    fn unknown_tools_and_invalid_terminal_arguments_are_rejected() {
+        assert!(invoke_tool("arbitrary", None).contains("unknown tool"));
+        assert!(
+            invoke_tool("terminal", Some(&json!("not json"))).contains("must be a JSON object")
+        );
+        assert!(invoke_tool("terminal", Some(&json!("{}"))).contains("requires a string"));
+    }
+
+    #[test]
+    fn oversized_terminal_command_is_rejected_before_process_start() {
+        let command = "x".repeat(64 * 1024 + 1);
+        let arguments = json!(serde_json::to_string(&json!({"command":command})).unwrap());
+        assert!(invoke_tool("terminal", Some(&arguments)).contains("64 KiB limit"));
+    }
 }
 
 fn strip_unset(object: &mut serde_json::Map<String, Value>) {

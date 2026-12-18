@@ -61,7 +61,7 @@ The GitHub repository is `aliasfoxkde/caffeine-cli`, detached from the original 
 | `a0lite/` | A0 Lite Python reference and its legacy contracts. See `a0lite/core/AGENTS.md`, `a0lite/extensions/AGENTS.md` and `a0lite/plugins/AGENTS.md`. |
 | `tests/` | Python reference tests, Rust parity tests and opt-in benchmarks. See `tests/AGENTS.md`. |
 | `docs/` | Structure, conventions, agent workflow, quality gates and upstream audit. See `docs/AGENTS.md`. |
-| `.github/workflows/` | CI, security scanning, and cross-platform prototype releases. See `.github/AGENTS.md`. |
+| `.github/workflows/` | CI, security scanning, and cross-platform releases. See `.github/AGENTS.md`. |
 | `SECURITY.md`, `docs/SECURITY_MODEL.md` | Vulnerability intake and shipped security boundaries. |
 | `.a0lite/` | Repo-backed settings for the Python behavioral reference. See `.a0lite/AGENTS.md`. |
 | `bin/` | Thin Python-reference and native launch wrappers. See `bin/AGENTS.md`. |
@@ -78,7 +78,7 @@ uv run python -m unittest discover -t . tests
 
 Use backend-fixed profiles `cargo-fmt`, `cargo-test` and `cargo-clippy` for Rust validation. Keep test homes and provider fixtures isolated; never point development at the installed A0 Lite state.
 
-Rust is currently a prototype: native paths support version output, bounded help, `status [--json]`, `models [--json]`, one-shot `ask [--jsonl] <text>`, and `pipe --check`. Unsupported commands fail explicitly with stable error codes; there is no Python runtime handoff. The ask path streams one model response but has no chat history or tool execution yet. The Python implementation remains a test oracle and independent executable. Native state uses `CAFFEINE_HOME`; see `docs/QUALITY_PLAN.md` for exact status.
+Native Rust supports version output, bounded help, `status [--json]`, `models [--json]`, `ask [--tools] [--jsonl] <text>`, and `pipe --check`. `ask --tools` explicitly enables a bounded local shell tool; tools are denied by default. Interactive sessions, persisted chat, general command dispatch, and plugin execution remain incomplete. Unsupported commands fail explicitly with stable error codes; there is no Python runtime handoff. The Python implementation remains a test oracle and independent executable. Native state uses `CAFFEINE_HOME`; see `docs/EXECUTION_PLAN.md` and `docs/QUALITY_PLAN.md` for delivery sequence and exact status.
 
 ## Child DOX index
 

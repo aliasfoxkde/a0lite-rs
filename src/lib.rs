@@ -5,3 +5,4 @@ pub mod config;
 pub mod paths;
 pub mod plugins;
 pub mod provider;
+pub mod terminal;

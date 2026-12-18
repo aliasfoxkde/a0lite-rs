@@ -53,12 +53,12 @@ fn status(json: bool) -> ExitCode {
         "runtime": "caffeine",
         "version": env!("CARGO_PKG_VERSION"),
         "runtime_status": "ready",
-        "product_status": "prototype",
         "commands": ["ask", "help", "models", "pipe", "status"],
         "capabilities": {
             "one_shot_chat": true,
             "interactive_chat": false,
-            "tool_execution": false,
+            "tool_execution": true,
+            "tool_execution_requires_ask_tools": true,
             "chat_history": false,
             "session_routing": false,
             "api": false,
@@ -71,10 +71,10 @@ fn status(json: bool) -> ExitCode {
     if json {
         println!("{value}");
     } else {
-        println!("Caffeine runtime: ready (prototype)");
+        println!("Caffeine runtime: ready");
         println!("Native commands: ask, help, models, pipe, status");
         println!(
-            "Interactive turns, tools, history, sessions, API/MCP/ACP, and plugin execution are unavailable."
+            "Shell tools require `ask --tools`; interactive turns, history, sessions, API/MCP/ACP, and plugins are unavailable."
         );
     }
     ExitCode::SUCCESS
@@ -135,20 +135,41 @@ fn list_models(snapshot: &caffeine_cli::config::Snapshot, json: bool) -> ExitCod
 }
 
 fn ask(snapshot: &caffeine_cli::config::Snapshot, args: &[String]) -> ExitCode {
-    let (jsonl, words) = if args.first().is_some_and(|word| word == "--jsonl") {
-        (true, &args[1..])
-    } else {
-        (false, args)
-    };
+    let mut jsonl = false;
+    let mut allow_tools = false;
+    let mut index = 0;
+    while let Some(option) = args.get(index).map(String::as_str) {
+        match option {
+            "--jsonl" if !jsonl => jsonl = true,
+            "--tools" if !allow_tools => allow_tools = true,
+            value if value.starts_with("--") => {
+                let output = if jsonl {
+                    ErrorOutput::JsonLines
+                } else {
+                    ErrorOutput::Human
+                };
+                return fail(
+                    "invalid_arguments",
+                    &format!("unknown ask option: {value}"),
+                    false,
+                    output,
+                    2,
+                );
+            }
+            _ => break,
+        }
+        index += 1;
+    }
+    let words = &args[index..];
     let error_output = if jsonl {
         ErrorOutput::JsonLines
     } else {
         ErrorOutput::Human
     };
-    if words.is_empty() || words.iter().any(|word| word == "--jsonl") {
+    if words.is_empty() {
         return fail(
             "invalid_arguments",
-            "usage: caffeine ask [--jsonl] <text...>",
+            "usage: caffeine ask [--tools] [--jsonl] <text...>",
             false,
             error_output,
             2,
@@ -184,6 +205,7 @@ fn ask(snapshot: &caffeine_cli::config::Snapshot, args: &[String]) -> ExitCode {
         snapshot,
         prompt,
         &input,
+        allow_tools,
         |event| {
             let completed = matches!(&event, caffeine_cli::agent::TurnEvent::Completed { .. });
             let rendered = match event {
@@ -192,6 +214,20 @@ fn ask(snapshot: &caffeine_cli::config::Snapshot, args: &[String]) -> ExitCode {
                 }
                 caffeine_cli::agent::TurnEvent::Completed { provider, model, usage } if jsonl => {
                     serde_json::json!({"type":"completed","provider":provider,"model":model,"usage":usage}).to_string()
+                }
+                caffeine_cli::agent::TurnEvent::ToolStart { id, name } if jsonl => {
+                    serde_json::json!({"type":"tool_start","id":id,"name":name}).to_string()
+                }
+                caffeine_cli::agent::TurnEvent::ToolResult { id, name, result } if jsonl => {
+                    serde_json::json!({"type":"tool_result","id":id,"name":name,"result":result}).to_string()
+                }
+                caffeine_cli::agent::TurnEvent::ToolStart { id: _, name } => {
+                    eprintln!("[tool start: {name}]");
+                    return;
+                }
+                caffeine_cli::agent::TurnEvent::ToolResult { id: _, name, result } => {
+                    eprintln!("[tool result: {name}]\n{result}");
+                    return;
                 }
                 caffeine_cli::agent::TurnEvent::TextDelta(text) => text,
                 caffeine_cli::agent::TurnEvent::Completed { .. } => return,

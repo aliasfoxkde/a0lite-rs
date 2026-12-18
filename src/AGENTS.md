@@ -13,7 +13,8 @@ Native Caffeine-cli runtime, developed alongside the retained Python A0 Lite beh
 - `paths.rs` owns config-root resolution, project trust filtering and personal-root mapping.
 - `plugins.rs` owns read-only plugin discovery, bounded manifest parsing, capability validation, and unknown-field preservation.
 - `provider.rs` owns the OpenAI-compatible HTTP client contract: config decoding, resolved headers, model listing, streamed chat-completion events, and typed retryability.
-- `agent.rs` owns trusted prompt assembly and the current one-shot model turn. Tool execution, persistent history, cancellation and retries are not implemented.
+- `agent.rs` owns trusted prompt assembly, bounded provider/tool turn orchestration, tool-call decoding, and structured turn events.
+- `terminal.rs` owns the opt-in local shell process boundary, fixed cwd, process-group timeout, and bounded stdout/stderr capture.
 - `main.rs` owns native command dispatch, capability reporting and stable CLI/JSONL error codes. It never launches the Python reference.
 - `Cargo.toml` owns Rust dependencies and release profile.
 - `PLUGIN_CONTRACT.md` owns the Rust plugin package, trust, isolation, and Python conversion contract.
@@ -34,8 +35,8 @@ Native Caffeine-cli runtime, developed alongside the retained Python A0 Lite beh
 - `CAFFEINE_HOME` overrides native state; otherwise it is `$HOME/.caffeine-cli`. Native commands do not read or inherit `A0LITE_HOME` as a state override.
 - Startup loads trusted config roots once and overlays `--config` into the process snapshot. `.env` values remain in the snapshot and are never printed.
 - The native `models` command overlays inherited process variables over merged `.env` values before resolving provider keys and headers; process environment precedence matches the Python reference. It lists only the configured chat-completions provider. Nonlocal session targets fail with `session_routing_not_implemented`.
-- The native `ask` command sends one system and one user message, streams text or compact JSONL events, keeps reasoning private, and reports provider usage. It applies configured per-model body fields. It does not execute returned tool calls or persist messages. JSONL failures are explicit error events with stable codes and retryability; retries are not automatic because a stream may already have emitted partial output.
-- `status [--json]` reports the prototype's implemented and unavailable capabilities without probing the network or exposing configuration values.
+- The native `ask` command sends a system and user message, streams text or compact JSONL events, keeps reasoning private, and reports cumulative provider usage. It applies configured per-model body fields. Local shell execution is disabled by default and requires explicit `ask --tools`; this grants the provider's `terminal` tool the current user's OS permissions in the current working directory. Each command has a 64 KiB input cap, 64 KiB stdout/stderr caps, a 120 second deadline, and process-tree termination on timeout. Tool rounds and calls are bounded. Chat history, interactive sessions, and cancellation are not implemented. JSONL failures are explicit error events with stable codes and retryability; provider retries are not automatic because a stream may already have emitted partial output.
+- `status [--json]` reports implemented and unavailable capabilities without probing the network or exposing configuration values.
 - The provider client is blocking and must run off an async executor. It reuses one pooled HTTP client, performs no automatic retries, caps error bodies at 500 bytes and model bodies/SSE lines at 8 MiB, and redacts configured secrets from provider error text.
 - AI/automation adapters use bounded machine-readable events and the shared runtime; do not add unbounded transcript dumps to default responses.
 - Gate platform claims on the actual capability matrix. Mobile/WASM clients do not claim local shell parity.

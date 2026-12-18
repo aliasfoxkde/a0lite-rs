@@ -1,6 +1,6 @@
 # Security model
 
-This document describes shipped boundaries separately from design goals. The Rust runtime is a prototype; passing a security scan does not establish production readiness.
+This document describes verified runtime boundaries and remaining security work. Passing a security scan alone does not establish release readiness.
 
 ## Shipped controls
 
@@ -20,7 +20,7 @@ Keep provider credentials in environment variables or ignored local `.env` files
 
 Rust plugin discovery does not install or run code. Future script and worker execution must remain disabled by default, bind approvals to immutable content hashes, separate approval from requested capabilities, and enforce OS-level isolation and resource limits. Declarative rules must not evaluate shell or arbitrary expressions.
 
-Project instructions, skills, plugin manifests, tool output, and provider responses are untrusted data. They cannot override runtime policy or grant capabilities. Tool execution must go through one authorization path with bounded input/output, deadlines, cancellation and auditable structured events.
+Project instructions, skills, plugin manifests, tool output, and provider responses are untrusted data. They cannot override runtime policy or grant capabilities. Native terminal execution is disabled unless the caller explicitly invokes `ask --tools`; this grants model-selected shell commands the caller's OS permissions in the current working directory. Commands are bounded to 64 KiB input, 64 KiB stdout and stderr each, and 120 seconds, with process-tree termination on timeout. These limits control resource use, not command authority: do not enable shell tools for untrusted prompts or providers. JSONL records tool start/result events; logs must not include credentials or hidden reasoning.
 
 ## Release and dependency controls
 
@@ -28,7 +28,7 @@ Cargo dependencies are locked. Review dependency alerts and CodeQL findings befo
 
 ## Known limits
 
-- Agent turns, native terminal tools, native plugin execution, local API/MCP/ACP, and remote authentication are incomplete.
+- Persistent/interactive agent turns, native plugin execution, local API/MCP/ACP, and remote authentication are incomplete. The native one-shot turn has an explicitly enabled terminal tool.
 - The Linux binary dynamically links to glibc and libgcc. Other platforms have not been validated yet.
-- Release binaries are prototypes and are not signed with a separate project-controlled signing key.
-- The separately invoked Python reference has a broader capability surface than the Rust prototype; this project does not sandbox it, and Caffeine never starts it.
+- The published binary predates the current Rust behavior and is not signed with a separate project-controlled signing key.
+- The separately invoked Python reference has a broader capability surface than the native runtime; this project does not sandbox it, and Caffeine never starts it.

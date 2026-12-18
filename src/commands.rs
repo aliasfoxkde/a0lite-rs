@@ -14,8 +14,8 @@ const COMMANDS: &[CommandInfo] = &[
     },
     CommandInfo {
         name: "ask",
-        arguments: &["--jsonl", "<text...>"],
-        summary: "Send one prompt through the configured model without tool execution.",
+        arguments: &["--tools", "--jsonl", "<text...>"],
+        summary: "Send a prompt through the configured model; local shell access requires --tools.",
         status: "implemented",
     },
     CommandInfo {
@@ -87,14 +87,14 @@ pub fn render(json: bool) -> Result<String, serde_json::Error> {
         return serde_json::to_string(&serde_json::json!({
             "name": "caffeine",
             "version": env!("CARGO_PKG_VERSION"),
-            "status": "prototype",
+            "status": "ready",
             "commands": commands,
             "launch_options": launch_options,
         }));
     }
 
     let mut lines = vec![
-        format!("caffeine {} (prototype)", env!("CARGO_PKG_VERSION")),
+        format!("caffeine {}", env!("CARGO_PKG_VERSION")),
         "Commands:".to_owned(),
     ];
     for command in COMMANDS {

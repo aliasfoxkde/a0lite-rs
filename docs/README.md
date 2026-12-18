@@ -6,6 +6,7 @@
 | [Conventions](CONVENTIONS.md) | Naming, boundaries, dependency and test rules. |
 | [AI workflow](AI_WORKFLOW.md) | Repeatable workflow for agents and maintainers. |
 | [Quality plan](QUALITY_PLAN.md) | Current status, acceptance gates and active sequence. |
+| [Delivery plan](EXECUTION_PLAN.md) | Phase-by-phase tasks, deliverables, dependencies and completion gates. |
 | [Upstream audit](UPSTREAM_AUDIT.md) | Reviewed A0 Lite changes and Rust translation decisions. |
 | [Security model](SECURITY_MODEL.md) | Shipped security boundaries, reporting policy details, and known limits. |
 | [Security policy](../SECURITY.md) | Supported versions and private vulnerability reporting. |

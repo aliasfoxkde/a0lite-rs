@@ -4,7 +4,7 @@ Caffeine-cli is a Rust agent runtime in development. The retained Python A0 Lite
 
 ## Current release
 
-The [official release page](https://github.com/aliasfoxkde/caffeine-cli/releases) contains earlier Linux x86_64 prototypes. The latest published binary predates removal of the Python handoff and still forwards unsupported commands to an installed `a0lite`; it does not match the current Rust source. The next release draft will be built from the updated source. Current native commands are `caffeine --version`, bounded help, `caffeine status [--json]`, `caffeine models [--json]`, one-shot `caffeine ask [--jsonl] <text>`, and `caffeine pipe --check`. `ask` streams one response and does not run tools or save chat history. Unsupported commands return a stable error; they are never silently handed to Python.
+The [official release page](https://github.com/aliasfoxkde/caffeine-cli/releases) contains earlier Linux binaries that predate the current source and still hand unsupported commands to an installed `a0lite`. Current native commands are `caffeine --version`, bounded help, `caffeine status [--json]`, `caffeine models [--json]`, `caffeine ask [--tools] [--jsonl] <text>`, and `caffeine pipe --check`. `ask` streams a provider turn; local shell access is off by default and requires `--tools`. The shell runs with the current user's permissions in the working directory, with command, output, and time limits. Chat history and interactive sessions are not implemented. Unsupported commands return a stable error; they are never handed to Python.
 
 Verify the downloaded binary and install it on `PATH`:
 

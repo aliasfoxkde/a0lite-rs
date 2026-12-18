@@ -1,6 +1,6 @@
 # Caffeine-cli Stack Adapter Design
 
-These are proposed adapter boundaries. The Rust prototype does not yet define or implement `ModelProvider`, `DecisionProvider`, or the shared agent runtime described below. The Rust crate should remain independent of Amortyx, OpenCodifier and `llm.asm`; use versioned local protocols so each project can evolve independently.
+These are target adapter boundaries. The Rust crate should remain independent of Amortyx, OpenCodifier and `llm.asm`; use versioned local protocols so each project can evolve independently. The current provider client implements the OpenAI-compatible chat boundary; shared API/MCP/ACP runtime and stack-specific decision adapters remain in the delivery plan.
 
 Keep decision support and language generation as separate, optional interfaces when those runtime contracts are implemented.
 

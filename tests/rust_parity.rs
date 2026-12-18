@@ -80,7 +80,7 @@ fn help_json_lists_only_supported_commands_and_states_limits()
     assert!(output.stderr.is_empty());
     let document: serde_json::Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(document["name"], "caffeine");
-    assert_eq!(document["status"], "prototype");
+    assert_eq!(document["status"], "ready");
     let commands = document["commands"].as_array().unwrap();
     assert_eq!(commands.len(), 5);
     assert!(
@@ -229,6 +229,159 @@ fn ask_command_streams_bounded_machine_events_and_uses_the_python_prompt_contrac
     assert!(request.get("stop").is_none());
     assert_eq!(request["stream"], true);
     assert!(request.get("tools").is_none());
+    Ok(())
+}
+
+#[test]
+fn ask_tools_runs_bounded_terminal_calls_and_continues_the_provider_turn()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    fn request(stream: &mut std::net::TcpStream) -> std::io::Result<serde_json::Value> {
+        let mut bytes = Vec::new();
+        let mut chunk = [0; 2048];
+        let body_start;
+        loop {
+            let count = stream.read(&mut chunk)?;
+            if count == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "request ended before headers",
+                ));
+            }
+            bytes.extend_from_slice(&chunk[..count]);
+            if let Some(index) = bytes.windows(4).position(|part| part == b"\r\n\r\n") {
+                body_start = index + 4;
+                break;
+            }
+        }
+        let headers = String::from_utf8_lossy(&bytes[..body_start]).to_ascii_lowercase();
+        let length = headers
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("content-length:")?
+                    .trim()
+                    .parse::<usize>()
+                    .ok()
+            })
+            .unwrap_or(0);
+        while bytes.len() < body_start + length {
+            let count = stream.read(&mut chunk)?;
+            if count == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&chunk[..count]);
+        }
+        serde_json::from_slice(&bytes[body_start..body_start + length])
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+    }
+
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-ask-tools-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+    )));
+    let state_home = home.0.join(".caffeine-cli");
+    let global = state_home.join("config/.a0lite");
+    std::fs::create_dir_all(&global)?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let endpoint = format!("http://{}/v1", listener.local_addr()?);
+    std::fs::write(
+        global.join("config.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "provider":"fixture", "model":"test-model", "providers":{"fixture":{"url":endpoint,"key":"$MODEL_API_KEY"}}
+        }))?,
+    )?;
+
+    let server = std::thread::spawn(move || -> std::io::Result<Vec<serde_json::Value>> {
+        let mut requests = Vec::new();
+        for (index, command) in [
+            "printf unauthorized > denied.txt",
+            "printf tool-ok > result.txt; printf tool-ran",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (mut stream, _) = listener.accept()?;
+            requests.push(request(&mut stream)?);
+            let arguments = serde_json::to_string(&serde_json::json!({"command":command}))
+                .map_err(std::io::Error::other)?;
+            let call = serde_json::json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":format!("call-{index}"),"type":"function","function":{"name":"terminal","arguments":arguments}}]}}]});
+            let events = format!("data: {call}\n\ndata: [DONE]\n\n");
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{events}",
+                events.len()
+            )?;
+        }
+        let (mut final_stream, _) = listener.accept()?;
+        requests.push(request(&mut final_stream)?);
+        let events =
+            "data: {\"choices\":[{\"delta\":{\"content\":\"finished\"}}]}\n\ndata: [DONE]\n\n";
+        write!(
+            final_stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{events}",
+            events.len()
+        )?;
+        Ok(requests)
+    });
+
+    let denied = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["ask", "--jsonl", "must not execute a shell tool"])
+        .current_dir(&home.0)
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", &state_home)
+        .env("MODEL_API_KEY", "fixture-secret")
+        .output()?;
+    assert!(!denied.status.success());
+    assert!(!home.0.join("denied.txt").exists());
+
+    let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["ask", "--tools", "--jsonl", "create a result file"])
+        .current_dir(&home.0)
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", &state_home)
+        .env("MODEL_API_KEY", "fixture-secret")
+        .output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(home.0.join("result.txt"))?,
+        "tool-ok"
+    );
+    let lines = String::from_utf8(output.stdout)?;
+    let events = lines
+        .lines()
+        .map(serde_json::from_str::<serde_json::Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert!(
+        events
+            .iter()
+            .any(|event| event["type"] == "tool_start" && event["name"] == "terminal")
+    );
+    assert!(events.iter().any(|event| event["type"] == "tool_result"
+        && event["result"].as_str().unwrap().contains("tool-ran")));
+    assert!(
+        events
+            .iter()
+            .any(|event| event["type"] == "text_delta" && event["text"] == "finished")
+    );
+    let requests = server.join().map_err(|_| "provider fixture panicked")??;
+    assert_eq!(requests.len(), 3);
+    assert!(requests[0].get("tools").is_none());
+    assert_eq!(requests[1]["tools"][0]["function"]["name"], "terminal");
+    assert!(
+        requests[2]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|message| message["role"] == "tool"
+                && message["content"].as_str().unwrap().contains("tool-ran"))
+    );
     Ok(())
 }
 
@@ -395,10 +548,13 @@ fn status_json_reports_supported_and_unavailable_capabilities()
     let value: serde_json::Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(value["runtime_status"], "ready");
     assert_eq!(value["version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(value["product_status"], "prototype");
     assert_eq!(value["capabilities"]["one_shot_chat"], true);
     assert_eq!(value["capabilities"]["interactive_chat"], false);
-    assert_eq!(value["capabilities"]["tool_execution"], false);
+    assert_eq!(value["capabilities"]["tool_execution"], true);
+    assert_eq!(
+        value["capabilities"]["tool_execution_requires_ask_tools"],
+        true
+    );
     assert_eq!(value["capabilities"]["process_handoff"], false);
     Ok(())
 }
