@@ -1,0 +1,405 @@
+use crate::config::Snapshot;
+use crate::paths::Paths;
+use crate::provider::{FailureKind, Provider, ProviderError};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const INPUT_LIMIT: usize = 1024 * 1024;
+const PROMPT_FILE_LIMIT: usize = 128 * 1024;
+const CONTEXT_FILE_LIMIT: usize = 64 * 1024;
+const CONTEXT_FILES_LIMIT: usize = 64;
+const SKILL_FILE_LIMIT: usize = 64 * 1024;
+const SKILL_COUNT_LIMIT: usize = 256;
+const SKILL_DESCRIPTION_LIMIT: usize = 500;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TurnEvent {
+    TextDelta(String),
+    Completed {
+        provider: String,
+        model: String,
+        usage: Value,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TurnResult {
+    pub provider: String,
+    pub model: String,
+    pub usage: Value,
+}
+
+pub fn run_turn<F>(
+    provider: &Provider,
+    model: &str,
+    snapshot: &Snapshot,
+    system_prompt: String,
+    input: &str,
+    mut emit: F,
+) -> Result<TurnResult, ProviderError>
+where
+    F: FnMut(TurnEvent),
+{
+    if input.len() > INPUT_LIMIT {
+        return Err(ProviderError {
+            kind: FailureKind::Permanent,
+            message: "input exceeded the 1 MiB limit".to_owned(),
+        });
+    }
+    let mut selected_provider = provider.clone();
+    if let Some(model_body) = snapshot
+        .settings
+        .get("providers")
+        .and_then(|providers| providers.get(&provider.name))
+        .and_then(|settings| settings.get("models"))
+        .and_then(|models| models.get(model))
+        .and_then(|settings| settings.get("body"))
+        .and_then(Value::as_object)
+    {
+        crate::config::merge(&mut selected_provider.body, model_body);
+        strip_unset(&mut selected_provider.body);
+    }
+    let messages = vec![
+        json!({"role":"system","content":system_prompt}),
+        json!({"role":"user","content":input}),
+    ];
+    let reply = selected_provider.chat_completions(
+        model,
+        &messages,
+        &[],
+        &snapshot.environment,
+        |text| emit(TurnEvent::TextDelta(text.to_owned())),
+        || {},
+    )?;
+    if reply
+        .message
+        .get("tool_calls")
+        .and_then(Value::as_array)
+        .is_some_and(|calls| !calls.is_empty())
+    {
+        return Err(ProviderError {
+            kind: FailureKind::Permanent,
+            message: "the native one-shot turn cannot execute tools yet".to_owned(),
+        });
+    }
+    let result = TurnResult {
+        provider: provider.name.clone(),
+        model: model.to_owned(),
+        usage: reply.usage,
+    };
+    emit(TurnEvent::Completed {
+        provider: result.provider.clone(),
+        model: result.model.clone(),
+        usage: result.usage.clone(),
+    });
+    Ok(result)
+}
+
+fn strip_unset(object: &mut serde_json::Map<String, Value>) {
+    object.retain(|_, value| {
+        if let Some(child) = value.as_object_mut() {
+            strip_unset(child);
+            !child.is_empty()
+        } else {
+            !value.is_null()
+        }
+    });
+}
+
+pub fn system_prompt(snapshot: &Snapshot, cwd: &Path) -> Result<String, String> {
+    let paths = Paths::from_environment(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("a0lite"))?;
+    let trust = paths.trust_answers();
+    let roots = paths.roots(cwd, &trust, false)?;
+    let skill_roots = paths.roots(cwd, &trust, true)?;
+    system_prompt_with_paths(snapshot, &paths, &roots, &skill_roots, cwd, &trust)
+}
+
+fn system_prompt_with_paths(
+    _snapshot: &Snapshot,
+    paths: &Paths,
+    roots: &[PathBuf],
+    skill_roots: &[PathBuf],
+    cwd: &Path,
+    trust: &serde_json::Map<String, Value>,
+) -> Result<String, String> {
+    let mut prompt = prompt_file(roots, "system", include_str!("../a0lite/prompts/system.md"))?;
+    let cwd_text = prompt_file(roots, "cwd", include_str!("../a0lite/prompts/cwd.md"))?
+        .replace("{cwd}", &cwd.to_string_lossy());
+    prompt.push_str(&section("cwd", &cwd_text));
+
+    let files = context_files(paths, cwd, trust)?;
+    if !files.is_empty() {
+        let contents = files
+            .iter()
+            .map(|(path, text)| {
+                format!(
+                    "<file path=\"{}\">\n{}\n</file>",
+                    path.display(),
+                    text.trim()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let context = prompt_file(
+            roots,
+            "context",
+            include_str!("../a0lite/prompts/context.md"),
+        )?
+        .replace("{files}", &contents);
+        prompt.push_str(&section("context", &context));
+    }
+
+    let skills = discover_skills(skill_roots)?;
+    if !skills.is_empty() {
+        let listing = skills
+            .iter()
+            .map(|(path, title, description)| format!("{path} | {title} | {description}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let skills_text =
+            prompt_file(roots, "skills", include_str!("../a0lite/prompts/skills.md"))?
+                .replace("{skills}", &listing);
+        prompt.push_str(&section("skills", &skills_text));
+    }
+
+    let date_text = prompt_file(roots, "date", include_str!("../a0lite/prompts/date.md"))?
+        .replace("{date}", &utc_date());
+    prompt.push_str(&section("date", &date_text));
+    Ok(prompt)
+}
+
+fn prompt_file(roots: &[PathBuf], name: &str, fallback: &str) -> Result<String, String> {
+    for root in roots {
+        let file = root.join("prompts").join(format!("{name}.md"));
+        if file.is_file() {
+            return Ok(read_limited(&file, PROMPT_FILE_LIMIT)?.trim().to_owned());
+        }
+    }
+    Ok(fallback.trim().to_owned())
+}
+
+fn context_files(
+    paths: &Paths,
+    cwd: &Path,
+    trust: &serde_json::Map<String, Value>,
+) -> Result<Vec<(PathBuf, String)>, String> {
+    let trusted_projects = paths
+        .projects(cwd)?
+        .into_iter()
+        .filter(|project| {
+            trust
+                .get(&project.to_string_lossy().into_owned())
+                .and_then(Value::as_bool)
+                == Some(true)
+        })
+        .collect::<Vec<_>>();
+    let mut files = Vec::new();
+    for folder in cwd.ancestors() {
+        let mut roots = vec![paths.personal(folder)?];
+        if trusted_projects.iter().any(|project| project == folder) {
+            roots.push(folder.join(".a0lite"));
+            roots.push(folder.to_path_buf());
+        }
+        for root in roots {
+            let file = root.join("AGENTS.md");
+            if file.is_file() && !files.iter().any(|(path, _)| path == &file) {
+                if files.len() >= CONTEXT_FILES_LIMIT {
+                    return Err("too many applicable AGENTS.md files".to_owned());
+                }
+                files.push((file.clone(), read_limited(&file, CONTEXT_FILE_LIMIT)?));
+            }
+        }
+    }
+    files.reverse();
+    Ok(files)
+}
+
+fn discover_skills(roots: &[PathBuf]) -> Result<Vec<(String, String, String)>, String> {
+    let mut found: Vec<(String, String, String)> = Vec::new();
+    let mut indices = HashMap::new();
+    for root in roots.iter().rev() {
+        let folder = root.join("skills");
+        let entries = match fs::read_dir(&folder) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("{}: {error}", folder.display())),
+        };
+        let mut entries = entries
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("{}: {error}", folder.display()))?;
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let file = entry.path().join("SKILL.md");
+            if !file.is_file() {
+                continue;
+            }
+            if !indices.contains_key(&name) && found.len() >= SKILL_COUNT_LIMIT {
+                return Err("too many skills in trusted config roots".to_owned());
+            }
+            let metadata = frontmatter(&read_limited(&file, SKILL_FILE_LIMIT)?);
+            let title = metadata
+                .get("name")
+                .filter(|value| !value.is_empty())
+                .cloned()
+                .unwrap_or_else(|| name.clone());
+            let description = metadata
+                .get("description")
+                .map(|value| value.chars().take(SKILL_DESCRIPTION_LIMIT).collect())
+                .unwrap_or_default();
+            let item = (file.display().to_string(), title, description);
+            if let Some(index) = indices.get(&name).copied() {
+                found[index] = item;
+            } else {
+                indices.insert(name, found.len());
+                found.push(item);
+            }
+        }
+    }
+    Ok(found)
+}
+
+fn frontmatter(text: &str) -> HashMap<String, String> {
+    let Some((metadata, _)) = text
+        .strip_prefix("---")
+        .and_then(|rest| rest.split_once("---"))
+    else {
+        return HashMap::new();
+    };
+    metadata
+        .lines()
+        .filter_map(|line| {
+            if line.starts_with(' ') || line.starts_with('\t') {
+                return None;
+            }
+            let (key, value) = line.split_once(':')?;
+            Some((
+                key.trim().to_owned(),
+                value.trim().trim_matches(['"', '\'']).to_owned(),
+            ))
+        })
+        .collect()
+}
+
+fn section(name: &str, text: &str) -> String {
+    format!("\n\n<{name}>\n{text}\n</{name}>")
+}
+
+fn read_limited(file: &Path, limit: usize) -> Result<String, String> {
+    let metadata = fs::metadata(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    if metadata.len() > limit as u64 {
+        return Err(format!(
+            "{} exceeded the {limit} byte limit",
+            file.display()
+        ));
+    }
+    fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))
+}
+
+fn utc_date() -> String {
+    let days = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+        / 86_400;
+    civil_date(days as i64)
+}
+
+fn civil_date(days: i64) -> String {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let mut year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_part = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_part + 2) / 5 + 1;
+    let month = month_part + if month_part < 10 { 3 } else { -9 };
+    year += i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> std::io::Result<Self> {
+            let stamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            let path =
+                std::env::temp_dir().join(format!("caffeine-agent-{}-{stamp}", std::process::id()));
+            fs::create_dir_all(&path)?;
+            Ok(Self(path))
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn snapshot() -> Snapshot {
+        Snapshot {
+            settings: Default::default(),
+            environment: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn date_formatter_uses_iso_calendar_dates() {
+        assert_eq!(civil_date(0), "1970-01-01");
+        assert_eq!(civil_date(20_000), "2024-10-04");
+    }
+
+    #[test]
+    fn frontmatter_extracts_simple_name_and_description() {
+        let metadata = frontmatter("---\nname: review\ndescription: Check the patch\n---\nbody");
+        assert_eq!(metadata["name"], "review");
+        assert_eq!(metadata["description"], "Check the patch");
+    }
+
+    #[test]
+    fn prompt_includes_only_trusted_project_instructions() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let temp = TempDir::new()?;
+        let home = temp.0.join("home");
+        let state = temp.0.join("state");
+        let cwd = temp.0.join("work");
+        let install = temp.0.join("install");
+        fs::create_dir_all(&home)?;
+        fs::create_dir_all(&state)?;
+        fs::create_dir_all(&cwd)?;
+        fs::create_dir_all(install.join("prompts"))?;
+        fs::write(cwd.join("AGENTS.md"), "project instruction")?;
+        let paths = Paths::new(home, state, install);
+        let mut trust = serde_json::Map::new();
+        let roots = paths.roots(&cwd, &trust, false)?;
+        let skill_roots = paths.roots(&cwd, &trust, true)?;
+        let mut prompt =
+            system_prompt_with_paths(&snapshot(), &paths, &roots, &skill_roots, &cwd, &trust)?;
+        assert!(!prompt.contains("project instruction"));
+
+        trust.insert(cwd.to_string_lossy().into_owned(), Value::Bool(true));
+        let roots = paths.roots(&cwd, &trust, false)?;
+        let skill_roots = paths.roots(&cwd, &trust, true)?;
+        prompt = system_prompt_with_paths(&snapshot(), &paths, &roots, &skill_roots, &cwd, &trust)?;
+        assert!(prompt.contains("project instruction"));
+        assert!(prompt.contains(&format!(
+            "<cwd>\nWorking directory, your shell starts here: {}\n</cwd>",
+            cwd.display()
+        )));
+        Ok(())
+    }
+}

@@ -4,14 +4,13 @@ Caffeine-cli is a Rust agent runtime in development. The retained Python A0 Lite
 
 ## Current release
 
-The [official Linux x86_64 release](https://github.com/aliasfoxkde/caffeine-cli/releases) is an early prototype for evaluation. Download `caffeine-linux-x86_64`, `caffeine-amortyx`, and `SHA256SUMS` from the newest `v0.1.0.<commit-hash>` release. Native Rust paths include `caffeine --version`, `caffeine help [--json]`, launch validation, `caffeine models [--json]` for configured OpenAI-compatible providers, and `caffeine pipe --check`. Bare `caffeine` starts the installed `a0lite` compatibility runtime in an isolated chat; commands not yet ported to Rust are forwarded to that runtime. The compatibility path requires A0 Lite to be installed and still uses its configuration and chat store. It keeps the CLI usable during the port, but is not Rust feature parity.
+The [official release page](https://github.com/aliasfoxkde/caffeine-cli/releases) contains Linux x86_64 prototype releases. Download `caffeine-linux-x86_64` and `SHA256SUMS` from the newest `v0.1.0.<commit-hash>` release. Verify that binary with `grep 'caffeine-linux-x86_64$' SHA256SUMS | sha256sum --check -` before installing it. Native Rust paths include `caffeine --version`, bounded help, launch validation, `caffeine models [--json]` for configured OpenAI-compatible providers, one-shot `caffeine ask [--jsonl] <text>`, and `caffeine pipe --check`. `ask` streams one response and does not run tools or save chat history. Bare `caffeine` starts the installed `a0lite` compatibility runtime in an isolated chat; commands not yet ported to Rust are forwarded to that runtime. The compatibility path requires A0 Lite to be installed and still uses its configuration and chat store. It keeps the CLI usable during the port, but is not Rust feature parity.
 
 Verify the downloaded assets and install both commands on `PATH`:
 
 ```sh
-sha256sum --check SHA256SUMS
+grep 'caffeine-linux-x86_64$' SHA256SUMS | sha256sum --check -
 install -m 0755 caffeine-linux-x86_64 ~/.local/bin/caffeine
-install -m 0755 caffeine-amortyx ~/.local/bin/caffeine-amortyx
 caffeine --version
 caffeine pipe --check
 caffeine
@@ -29,7 +28,7 @@ cargo build --release --locked
 uv run python -m unittest discover -t . tests
 ```
 
-Run Rust format, tests, Clippy, and release builds through the backend-fixed Harness profiles `cargo-fmt`, `cargo-test`, `cargo-clippy`, and `cargo-build-release`.
+Run Rust format, tests, Clippy, and release builds through the backend-fixed Harness profiles `cargo-fmt`, `cargo-test`, `cargo-clippy`, and `cargo-build-release`. The tagged release workflow stages a draft with Linux x86_64 binary and `.deb`, Windows x86_64, macOS Intel, macOS Apple Silicon, and checksums after all builds succeed. Review the draft, enable immutable releases, then publish it. Published immutable releases still contain the legacy `caffeine-amortyx` asset; new releases omit it.
 
 ## Measured smoke path
 
@@ -42,4 +41,6 @@ On Linux x86_64, the current release's `pipe --check` matched Python stdout, std
 - [Architecture and stack adapters](src/STACK_ADAPTERS.md) — Amortyx, OpenCodifier, and `llm.asm`.
 - [Plugin safety contract](src/PLUGIN_CONTRACT.md) — extension trust and isolation.
 - [Upstream audit](docs/UPSTREAM_AUDIT.md) — fixes to translate from the original A0 Lite source.
+- [Security policy](SECURITY.md) — private vulnerability reporting and supported versions.
+- [Security model](docs/SECURITY_MODEL.md) — current runtime, extension, secret, CI and release boundaries.
 - [Wiki](https://github.com/aliasfoxkde/caffeine-cli/wiki) — usage and operations reference.

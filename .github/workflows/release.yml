@@ -1,4 +1,4 @@
-name: Linux prototype release
+name: Cross-platform prototype release
 
 on:
   push:
@@ -12,12 +12,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  linux-x86_64:
-    name: Linux x86_64 binary
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: write
+  build:
+    name: Build ${{ matrix.id }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: linux-x86_64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            asset: caffeine-linux-x86_64
+            deb: true
+            binary: caffeine
+          - id: windows-x86_64
+            os: windows-2025
+            target: x86_64-pc-windows-msvc
+            asset: caffeine-windows-x86_64.exe
+            binary: caffeine.exe
+            deb: false
+          - id: macos-x86_64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            asset: caffeine-macos-x86_64
+            binary: caffeine
+            deb: false
+          - id: macos-aarch64
+            os: macos-15
+            target: aarch64-apple-darwin
+            asset: caffeine-macos-aarch64
+            binary: caffeine
+            deb: false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -31,21 +57,78 @@ jobs:
             echo "Tag must be $expected, got $GITHUB_REF_NAME" >&2
             exit 1
           fi
-      - name: Install stable Rust
-        run: rustup toolchain install stable --profile minimal
-      - name: Build locked release binary
-        run: cargo +stable build --workspace --release --locked
-      - name: Package and checksum
+      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        with:
+          toolchain: stable
+          target: ${{ matrix.target }}
+      - name: Build release binary
+        shell: bash
+        run: cargo build --workspace --release --locked --target "${{ matrix.target }}"
+      - name: Package binary and Debian package
+        shell: bash
         run: |
-          install -D -m 0755 target/release/caffeine dist/caffeine-linux-x86_64
-          install -D -m 0755 bin/caffeine-amortyx dist/caffeine-amortyx
-          (cd dist && sha256sum caffeine-linux-x86_64 caffeine-amortyx > SHA256SUMS)
-      - name: Publish prototype release
+          mkdir -p dist
+          install -m 0755 "target/${{ matrix.target }}/release/${{ matrix.binary }}" "dist/${{ matrix.asset }}"
+          package_deb="${{ matrix.deb }}"
+          if [[ "$package_deb" == "true" ]]; then
+            version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+            root="$RUNNER_TEMP/deb-root"
+            install -D -m 0755 "dist/${{ matrix.asset }}" "$root/usr/bin/caffeine"
+            install -D -m 0644 LICENSE "$root/usr/share/doc/caffeine-cli/copyright"
+            install -d -m 0755 "$root/DEBIAN"
+            cat > "$root/DEBIAN/control" <<EOF
+          Package: caffeine-cli
+          Version: $version
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Maintainer: Caffeine-cli maintainers <aliasfoxkde@users.noreply.github.com>
+          Depends: libc6 (>= 2.35), libgcc-s1
+          Description: AI-first native agent runtime and automation interface
+           Linux x86_64 prototype of Caffeine-cli.
+          EOF
+            dpkg-deb --root-owner-group --build "$root" "dist/caffeine-cli_${version}_amd64.deb"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-${{ matrix.id }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Stage draft release assets
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          pattern: release-*
+          merge-multiple: true
+      - name: Create checksums and verify release matrix
+        run: |
+          test -s dist/caffeine-linux-x86_64
+          test -s dist/caffeine-cli_*.deb
+          test -s dist/caffeine-windows-x86_64.exe
+          test -s dist/caffeine-macos-x86_64
+          test -s dist/caffeine-macos-aarch64
+          (cd dist && sha256sum caffeine-linux-x86_64 caffeine-cli_*.deb caffeine-windows-x86_64.exe caffeine-macos-x86_64 caffeine-macos-aarch64 > SHA256SUMS)
+          (cd dist && sha256sum --check SHA256SUMS)
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="Linux x86_64 prototype binary and Amortyx config wrapper for evaluation. Native Rust supports --version, bounded help, launch-option validation, pipe --check, and models [--json] for configured OpenAI-compatible providers. Bare startup and unported commands hand off to the installed a0lite compatibility runtime; a0lite must be installed. Agent turns, command parity, and native Amortyx credential handoff remain incomplete. This is an official release of an incomplete native port, not a feature-parity or cross-platform-stability claim. See the repository README for current scope."
-          gh release create "$GITHUB_REF_NAME" \
-            dist/caffeine-linux-x86_64 dist/caffeine-amortyx dist/SHA256SUMS \
+          notes="Prototype release. Assets: Linux x86_64 binary and Debian package, Windows x86_64 executable, macOS Intel and Apple Silicon binaries, and SHA-256 checksums. No machine-specific Amortyx wrapper is included. Native \`ask\` streams a single provider response; tool execution, chat history, full Python parity, and platform signing/notarization remain incomplete. Review all assets, re-enable immutable releases, then publish this draft. See README and SECURITY.md for setup and limitations."
+          gh release create "$GITHUB_REF_NAME" dist/* \
             --title "$GITHUB_REF_NAME" \
-            --notes "$notes"
+            --notes "$notes" \
+            --draft \
+            --verify-tag

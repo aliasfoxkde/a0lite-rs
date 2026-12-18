@@ -12,7 +12,8 @@ Native Caffeine-cli runtime, developed alongside the retained Python A0 Lite beh
 - `config.rs` owns nested JSON merge, bounded `.env` syntax parsing and variable resolution.
 - `paths.rs` owns config-root resolution, project trust filtering and personal-root mapping.
 - `plugins.rs` owns read-only plugin discovery, bounded manifest parsing, capability validation, and unknown-field preservation.
-- `provider.rs` owns the OpenAI-compatible HTTP client contract: config decoding, resolved headers, model listing, streamed chat-completion events, and typed retryability. It is a library substrate until the shared runtime consumes it.
+- `provider.rs` owns the OpenAI-compatible HTTP client contract: config decoding, resolved headers, model listing, streamed chat-completion events, and typed retryability.
+- `agent.rs` owns trusted prompt assembly and the current one-shot model turn. Tool execution, persistent history, cancellation and retries are not implemented.
 - `main.rs` owns native one-shot commands and compatibility handoff to the installed `a0lite` executable.
 - `Cargo.toml` owns Rust dependencies and release profile.
 - `PLUGIN_CONTRACT.md` owns the Rust plugin package, trust, isolation, and Python conversion contract.
@@ -33,6 +34,7 @@ Native Caffeine-cli runtime, developed alongside the retained Python A0 Lite beh
 - `CAFFEINE_HOME` overrides the native state home; otherwise it is `$HOME/.caffeine-cli`. The native binary ignores `A0LITE_HOME`; its compatibility subprocess inherits it as the Python runtime's state override.
 - Startup loads trusted config roots once and overlays `--config` into the process snapshot. `.env` values remain in the snapshot and are never printed.
 - The native `models` command overlays inherited process variables over merged `.env` values before resolving provider keys and headers; process environment precedence matches the Python reference. It lists only the configured chat-completions provider and forwards nonlocal session targets to the compatibility runtime.
+- The native `ask` command sends one system and one user message, streams text or compact JSONL events, keeps reasoning private, and reports provider usage. It applies configured per-model body fields. It does not execute returned tool calls or persist messages.
 - The provider client is blocking and must run off an async executor. It reuses one pooled HTTP client, performs no automatic retries, caps error bodies at 500 bytes and model bodies/SSE lines at 8 MiB, and redacts configured secrets from provider error text.
 - AI/automation adapters use bounded machine-readable events and the shared runtime; do not add unbounded transcript dumps to default responses.
 - Gate platform claims on the actual capability matrix. Mobile/WASM clients do not claim local shell parity.

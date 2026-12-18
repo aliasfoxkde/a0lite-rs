@@ -1,4 +1,5 @@
 use std::ffi::OsString;
+use std::io::{self, Write};
 use std::process::{Command, ExitCode};
 
 fn load_snapshot(
@@ -57,6 +58,80 @@ fn list_models(snapshot: &caffeine_cli::config::Snapshot, json: bool) -> ExitCod
         }
     }
     ExitCode::SUCCESS
+}
+
+fn ask(snapshot: &caffeine_cli::config::Snapshot, args: &[String]) -> ExitCode {
+    let (jsonl, words) = if args.first().is_some_and(|word| word == "--jsonl") {
+        (true, &args[1..])
+    } else {
+        (false, args)
+    };
+    if words.is_empty() || words.iter().any(|word| word == "--jsonl") {
+        eprintln!("Usage: caffeine ask [--jsonl] <text...>");
+        return ExitCode::from(2);
+    }
+    let input = words.join(" ");
+    let cwd = match std::env::current_dir() {
+        Ok(cwd) => cwd,
+        Err(error) => {
+            eprintln!("Error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let prompt = match caffeine_cli::agent::system_prompt(snapshot, &cwd) {
+        Ok(prompt) => prompt,
+        Err(error) => {
+            eprintln!("Error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let settings = serde_json::Value::Object(snapshot.settings.clone());
+    let (provider, model) = match caffeine_cli::provider::selected(&settings) {
+        Ok(selected) => selected,
+        Err(error) => {
+            eprintln!("Error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut stdout = io::stdout().lock();
+    let result = caffeine_cli::agent::run_turn(
+        &provider,
+        &model,
+        snapshot,
+        prompt,
+        &input,
+        |event| {
+            let completed = matches!(&event, caffeine_cli::agent::TurnEvent::Completed { .. });
+            let rendered = match event {
+                caffeine_cli::agent::TurnEvent::TextDelta(text) if jsonl => {
+                    serde_json::json!({"type":"text_delta","text":text}).to_string()
+                }
+                caffeine_cli::agent::TurnEvent::Completed { provider, model, usage } if jsonl => {
+                    serde_json::json!({"type":"completed","provider":provider,"model":model,"usage":usage}).to_string()
+                }
+                caffeine_cli::agent::TurnEvent::TextDelta(text) => text,
+                caffeine_cli::agent::TurnEvent::Completed { .. } => return,
+            };
+            let _ = stdout.write_all(rendered.as_bytes());
+            if jsonl || completed {
+                let _ = stdout.write_all(b"\n");
+            }
+            let _ = stdout.flush();
+        },
+    );
+    match result {
+        Ok(_) => {
+            if !jsonl {
+                let _ = stdout.write_all(b"\n");
+                let _ = stdout.flush();
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Error: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn compatibility_runtime(args: &[OsString], isolated: bool) -> ExitCode {
@@ -150,6 +225,10 @@ fn main() -> ExitCode {
         .command
         .first()
         .is_some_and(|command| command == "models");
+    let ask_command = launch
+        .command
+        .first()
+        .is_some_and(|command| command == "ask");
     let models_json = match launch.command.as_slice() {
         [command] if command == "models" => false,
         [command, option] if command == "models" && option == "--json" => true,
@@ -162,7 +241,7 @@ fn main() -> ExitCode {
         }
     };
     let pipe_check = launch.command == ["pipe", "--check"];
-    if !models_command && !pipe_check {
+    if !models_command && !ask_command && !pipe_check {
         return compatibility_runtime(&original_args, false);
     }
 
@@ -171,8 +250,21 @@ fn main() -> ExitCode {
         launch.session.as_deref(),
         inherited_session.as_deref(),
     );
-    if models_command && !local_session {
+    if (models_command || ask_command) && !local_session {
         return compatibility_runtime(&original_args, false);
+    }
+
+    if ask_command {
+        return ask(
+            &match load_snapshot(&launch) {
+                Ok(snapshot) => snapshot,
+                Err(error) => {
+                    eprintln!("Error: {error}");
+                    return ExitCode::FAILURE;
+                }
+            },
+            &launch.command[1..],
+        );
     }
 
     let snapshot = match load_snapshot(&launch) {

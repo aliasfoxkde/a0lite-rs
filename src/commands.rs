@@ -13,6 +13,12 @@ const COMMANDS: &[CommandInfo] = &[
         status: "implemented",
     },
     CommandInfo {
+        name: "ask",
+        arguments: &["--jsonl", "<text...>"],
+        summary: "Send one prompt through the configured model without tool execution.",
+        status: "implemented",
+    },
+    CommandInfo {
         name: "models",
         arguments: &["--json"],
         summary: "List models from the configured OpenAI-compatible provider.",
@@ -38,7 +44,7 @@ const LAUNCH_OPTIONS: &[OptionInfo] = &[
     },
     OptionInfo {
         name: "--config=<json-object>",
-        behavior: "Load process-local config overrides; the models command reads provider settings.",
+        behavior: "Load process-local config overrides; ask and models read provider settings.",
     },
     OptionInfo {
         name: "--isolated",
