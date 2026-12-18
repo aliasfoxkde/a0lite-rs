@@ -15,8 +15,8 @@ Contract tests for the Python reference and the Rust parity boundary. Python mod
 ## Verification
 
 - `uv run python -m unittest discover -t . tests`, from the repository
-- Python: `uv run python -m unittest discover -t . tests`
-- Managed Rust Harness profiles: `cargo-fmt`, `cargo-test`, and `cargo-clippy`.
+- Managed Rust Harness profiles: `a0lite-rust-fmt`, `a0lite-rust-tests`, and `a0lite-rust-clippy`; use `cargo-build-release` for release builds. Submit through `/home/mkinney/repos/backend-fixed/scripts/harness_job_manager.py` with an absolute repository path.
+- Do not run Cargo directly; it bypasses the shared Harness resource lease.
 
 ## Child DOX Index
 
