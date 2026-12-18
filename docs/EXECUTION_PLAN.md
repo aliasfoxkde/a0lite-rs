@@ -8,11 +8,11 @@ One Rust runtime serves the native CLI, local API, MCP, ACP, and later GUI clien
 
 ## Current verified baseline
 
-- Native commands: `--version`, `help`, `status`, `models`, stateless `ask`, persistent `chat`, and `pipe --check`.
+- Native commands: `--version`, `help`, `status`, `models`, `config show|get|set|forget`, stateless `ask`, persistent `chat`, and `pipe --check`.
 - `chat` and bare `caffeine` start an interactive session; `caffeine chat <id>` resumes it. Messages are stored as bounded JSONL with atomic replacement and restrictive Unix permissions. Shell access requires the per-invocation `--tools` grant.
-- Cancellation, session-local settings, general Python command registry, API/MCP/ACP, and executable plugin system remain incomplete.
+- Cancellation, full Python command registry, API/MCP/ACP, and executable plugin system remain incomplete. Global JSON config inspection and personal-layer writes are implemented; `.env` management remains incomplete.
 - Phase 1 is merged in `db366ed`; phase 2 create/resume and chat management are merged in `7f6c739` and `863f741`. The `native-chat-locking` branch adds exclusive per-chat process locks; local Harness validation passed 35 library and 14 process/parity tests plus format, Clippy, and release build.
-- The local `caffeine` install points to the verified `main` binary at `~/.local/share/caffeine-cli/releases/local-main-49dae7c-20261218/`; earlier local builds remain available by versioned path and aliases, while `caffeine-previous` retains the official release binary. Python `a0lite` was not replaced.
+- The local `caffeine` install points to the verified `main` binary at `~/.local/share/caffeine-cli/releases/local-isolated-chat-20261218/`; `caffeine-prior-main` preserves the previous installed binary, earlier builds remain available by versioned path and aliases, and `caffeine-previous` retains the official release binary. Python `a0lite` was not replaced.
 - Existing checks and release facts are maintained in [QUALITY_PLAN.md](QUALITY_PLAN.md). Re-read CI and GitHub state before release actions.
 
 ## Phase 0 — Land the verified baseline
@@ -70,7 +70,8 @@ Chats survive restart, remain isolated, recover predictably from interruption/co
 
 - [ ] Inventory each of the 34 Python command names, aliases, options, plugin ownership, side effects, and error cases in a machine-readable parity matrix.
 - [ ] Port the registry and dispatcher before command implementations so unsupported and available commands are accurately discoverable.
-- [ ] Port core operational commands first: model/provider selection, chat/session management, config inspection, skills, files/context, terminal management, and diagnostics.
+- [x] Port core JSON config inspection and personal-layer `set`/`forget` with JSON Pointer, redaction, file locking, bounded atomic writes, and isolated process tests.
+- [ ] Port remaining core operational commands: model/provider selection, skills, files/context, terminal management, and diagnostics.
 - [ ] Port remaining built-ins only when they serve agent operation or automation; document any intentionally dropped command with its replacement and safety rationale.
 - [ ] Keep stdout/stderr/exit-code contracts stable for scripts; add `--json` or JSONL responses for structured operations.
 - [ ] Gate each command on Python/Rust process comparisons over isolated state, including side effects and failure cases.

@@ -53,13 +53,14 @@ fn status(json: bool) -> ExitCode {
         "runtime": "caffeine",
         "version": env!("CARGO_PKG_VERSION"),
         "runtime_status": "ready",
-        "commands": ["ask", "chat", "help", "models", "pipe", "status"],
+        "commands": ["ask", "chat", "config", "help", "models", "pipe", "status"],
         "capabilities": {
             "one_shot_chat": true,
             "interactive_chat": true,
             "tool_execution": true,
             "tool_execution_requires_explicit_cli_grant": true,
             "chat_history": true,
+            "config_write": true,
             "session_routing": false,
             "api": false,
             "mcp": false,
@@ -72,12 +73,141 @@ fn status(json: bool) -> ExitCode {
         println!("{value}");
     } else {
         println!("Caffeine runtime: ready");
-        println!("Native commands: ask, chat, help, models, pipe, status");
+        println!("Native commands: ask, chat, config, help, models, pipe, status");
         println!(
             "Shell tools require an explicit `--tools` grant. Session routing, API/MCP/ACP, and plugin execution are unavailable."
         );
     }
     ExitCode::SUCCESS
+}
+
+fn redact_config(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(object) => {
+            for (key, value) in object {
+                let normalized = key.to_ascii_lowercase().replace('-', "_");
+                if matches!(
+                    normalized.as_str(),
+                    "key" | "token" | "password" | "secret" | "authorization"
+                ) || normalized.contains("key")
+                    || normalized.contains("token")
+                    || normalized.contains("secret")
+                    || normalized.contains("password")
+                    || normalized.contains("credential")
+                    || normalized.contains("auth")
+                {
+                    *value = serde_json::Value::String("[redacted]".to_owned());
+                } else {
+                    redact_config(value);
+                }
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                redact_config(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn config_command(args: &[String]) -> Option<ExitCode> {
+    if args.first().map(String::as_str) != Some("config") {
+        return None;
+    }
+    let output = ErrorOutput::Json;
+    let Some(action) = args.get(1).map(String::as_str) else {
+        return Some(fail(
+            "invalid_arguments",
+            "usage: caffeine config show | get <json-pointer> | set <json-pointer> <json-value> | forget <json-pointer>",
+            false,
+            output,
+            2,
+        ));
+    };
+    match action {
+        "show" if args.len() == 2 => {
+            let snapshot = match load_base_snapshot() {
+                Ok(snapshot) => snapshot,
+                Err(error) => return Some(fail("config_error", &error, false, output, 1)),
+            };
+            let mut settings = serde_json::Value::Object(snapshot.settings);
+            redact_config(&mut settings);
+            println!("{}", serde_json::json!({"settings":settings}));
+            Some(ExitCode::SUCCESS)
+        }
+        "get" if args.len() == 3 => {
+            let snapshot = match load_base_snapshot() {
+                Ok(snapshot) => snapshot,
+                Err(error) => return Some(fail("config_error", &error, false, output, 1)),
+            };
+            let mut settings = serde_json::Value::Object(snapshot.settings);
+            redact_config(&mut settings);
+            let settings = settings.as_object().expect("config snapshot is an object");
+            let value = match caffeine_cli::config::get_value(settings, &args[2]) {
+                Ok(Some(value)) => {
+                    serde_json::json!({"found":true,"value":value})
+                }
+                Ok(None) => serde_json::json!({"found":false}),
+                Err(error) => return Some(fail("invalid_config_path", &error, false, output, 2)),
+            };
+            println!("{value}");
+            Some(ExitCode::SUCCESS)
+        }
+        "set" if args.len() == 4 => {
+            let value: serde_json::Value = match serde_json::from_str(&args[3]) {
+                Ok(value) => value,
+                Err(error) => {
+                    return Some(fail(
+                        "invalid_config_value",
+                        &error.to_string(),
+                        false,
+                        output,
+                        2,
+                    ));
+                }
+            };
+            let root = match config_write_root() {
+                Ok(root) => root,
+                Err(error) => return Some(fail("config_error", &error, false, output, 1)),
+            };
+            if let Err(error) = caffeine_cli::config::set_value(&root, &args[2], value) {
+                return Some(fail("config_write_error", &error, false, output, 1));
+            }
+            println!("{}", serde_json::json!({"ok":true,"path":args[2]}));
+            Some(ExitCode::SUCCESS)
+        }
+        "forget" if args.len() == 3 => {
+            let root = match config_write_root() {
+                Ok(root) => root,
+                Err(error) => return Some(fail("config_error", &error, false, output, 1)),
+            };
+            let removed = match caffeine_cli::config::forget_value(&root, &args[2]) {
+                Ok(removed) => removed,
+                Err(error) => return Some(fail("config_write_error", &error, false, output, 1)),
+            };
+            println!(
+                "{}",
+                serde_json::json!({"ok":true,"removed":removed,"path":args[2]})
+            );
+            Some(ExitCode::SUCCESS)
+        }
+        _ => Some(fail(
+            "invalid_arguments",
+            "usage: caffeine config show | get <json-pointer> | set <json-pointer> <json-value> | forget <json-pointer>",
+            false,
+            output,
+            2,
+        )),
+    }
+}
+
+fn config_write_root() -> Result<std::path::PathBuf, String> {
+    let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
+    let paths = caffeine_cli::paths::Paths::from_environment(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("a0lite"),
+    )?;
+    caffeine_cli::config::personal_write_root(&paths, &cwd, &paths.trust_answers())
 }
 
 fn read_chat_line<R: BufRead>(reader: &mut R, limit: usize) -> io::Result<Option<String>> {
@@ -755,6 +885,19 @@ fn main() -> ExitCode {
                 );
             }
         }
+    }
+
+    if launch.command.first().map(String::as_str) == Some("config") {
+        if launch.isolated || launch.config.is_some() {
+            return fail(
+                "unsupported_launch_option",
+                "config operations do not accept --isolated or process-local --config",
+                false,
+                ErrorOutput::Json,
+                2,
+            );
+        }
+        return config_command(&launch.command).unwrap_or(ExitCode::FAILURE);
     }
 
     let models_command = launch

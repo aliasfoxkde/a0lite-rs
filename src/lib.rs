@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod atomic_file;
 pub mod chat_store;
 pub mod cli;
 pub mod commands;
