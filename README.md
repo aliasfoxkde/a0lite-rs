@@ -33,7 +33,7 @@ Run Rust format, tests, Clippy, and release builds through the backend-fixed Har
 
 ## Measured smoke path
 
-On Linux x86_64, `pipe --check` matched Python output across 11 interleaved runs. Rust measured 1.493 ms median / 1.974 ms p95 and 472 KiB sampled RSS; Python measured 124.170 ms / 136.927 ms and 27,920 KiB. This is a process-start health check, not an agent-turn or task-quality result. See [full measurements](tests/benchmarks/REPORT.md).
+On Linux x86_64, the current release's `pipe --check` matched Python stdout, stderr and exit status across 11 interleaved runs. Rust measured 2.062 ms median / 2.682 ms p95 and 364 KiB median sampled RSS; Python measured 159.286 ms / 168.809 ms and 29,616 KiB. This is a process-start health check, not an agent-turn or task-quality result. The 5 ms sampler can miss short-lived peaks. See [full measurements](tests/benchmarks/REPORT.md).
 
 ## Project map
 

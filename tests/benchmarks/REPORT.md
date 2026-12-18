@@ -6,14 +6,14 @@ We ran this comparison on 12 December 2026. We maintain A0 Lite and wrote the ta
 
 ## Linux binary smoke comparison
 
-On 17 December 2026, we compared `pipe --check` on Linux 6.12.107, Python 3.13.5, from `/var/tmp` with isolated homes. All 11 interleaved runs matched stdout and stderr hashes, byte counts, and exit status. This command does not start an agent turn.
+On 18 December 2026, we compared `pipe --check` on Linux 6.12.107, Python 3.13.5, from `/var/tmp` with isolated homes, using the current official Rust release. Python ran the retained reference entry point from the checkout; Rust ran the installed release binary. All 11 interleaved runs matched stdout and stderr hashes, byte counts, and exit status. This command does not start an agent turn.
 
 | Runtime | Median elapsed | p95 elapsed | Median sampled process-tree RSS | Executable |
 |---|---:|---:|---:|---:|
-| Python reference | 124.170 ms | 136.927 ms | 27,920 KiB | Python 3.13.5 interpreter |
-| Rust candidate | 1.493 ms | 1.974 ms | 472 KiB | 408 KiB stripped Linux x86_64 binary |
+| Python reference | 159.286 ms | 168.809 ms | 29,616 KiB | Python 3.13.5 interpreter |
+| Rust candidate | 2.062 ms | 2.682 ms | 364 KiB | 3,053,808-byte stripped Linux x86_64 binary |
 
-The Rust smoke path was 83× faster at the median and used 59× less sampled RSS. These figures apply only to this health command, not agent turns, routing, model latency, or task quality. The 5 ms sampler can miss short-lived Rust startup peaks; RSS sums shared pages and is not PSS. `ldd` showed system `libc` and `libgcc`; Rust dependencies are linked into the single executable. Raw runs: `/var/tmp/caffeine-linux-pipe-11.json`.
+The Rust smoke path was 77× faster at the median and used 81× less median sampled RSS. These figures apply only to this health command, not agent turns, routing, model latency, or task quality. The 5 ms sampler can miss short-lived Rust startup peaks; RSS sums shared pages and is not PSS. `ldd` showed system `libc` and `libgcc`; Rust dependencies are linked into the single executable. Raw runs: `/var/tmp/caffeine-linux-pipe-after-model-probe-valid.json`.
 
 ## Rust migration checkpoint: pipe health command
 
