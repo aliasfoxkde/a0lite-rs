@@ -761,6 +761,7 @@ fn native_config_commands_persist_atomically_and_redact_secrets()
         std::process::id(),
         SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
     )));
+    std::fs::create_dir_all(&home.0)?;
     let state = home.0.join("native-state");
     let caffeine = env!("CARGO_BIN_EXE_caffeine");
     let run = |args: &[&str]| {
