@@ -2,11 +2,11 @@
 
 ## Purpose
 
-Contract tests for the Python reference and the Rust parity boundary. Python test modules cover kernel dispatch, UI, chats, commands, tools, plugins, skills, config, model APIs, ACP and updates. `rust_parity.rs` compares native launch validation and the migrated pipe health check with the Python CLI, including stdout, stderr and exit code; Caffeine's bounded JSON help, generic compatibility handoff, and credential-aware Amortyx launcher selection also have process contracts. Rust unit tests cover session routing, config-root precedence and trust filtering, bounded plugin manifest parsing, legacy metadata, capability denial, nearest-root discovery and oversized-file rejection.
+Contract tests for the Python reference and the Rust parity boundary. Python test modules cover kernel dispatch, UI, chats, commands, tools, plugins, skills, config, model APIs, ACP and updates. `rust_parity.rs` compares native launch validation and the migrated pipe health check with the Python CLI, including stdout, stderr and exit code; Caffeine's bounded JSON help, generic compatibility handoff, and credential-aware Amortyx launcher selection also have process contracts. Rust unit tests cover session routing, config-root precedence and trust filtering, bounded plugin manifest parsing, legacy metadata, capability denial, provider headers/model ordering/stream events/error classes over loopback HTTP, nearest-root discovery and oversized-file rejection.
 
 ## Local Contracts
 
-- Contract tests use only standard library `unittest` and never reach the network. Keep the opt-in Docker benchmarks outside test discovery.
+- Python contract tests use standard library `unittest` and never reach the network. Rust provider tests may use a loopback-only HTTP fixture; no test contacts an external service. Keep the opt-in Docker benchmarks outside test discovery.
 - Rust unit and parity tests run through the Cargo Harness profiles; parity subprocesses use a temporary `HOME` and `A0LITE_HOME` and make no network requests.
 - Set `HOME` to the temporary home when testing shared skills so `~/.agents/skills` stays isolated.
 - `tests/__init__.py` puts `a0lite/` on the import path, so the tests import `core` and `extensions` as A0 Lite does; they are therefore run from the repository with `-t .`.
