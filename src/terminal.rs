@@ -12,7 +12,9 @@ pub fn run(command: &str) -> Result<String, String> {
 
 fn run_with_timeout(command: &str, timeout: Duration) -> Result<String, String> {
     #[cfg(windows)]
-    let command_process = Command::new("cmd").args(["/C", command]);
+    let mut command_process = Command::new("cmd");
+    #[cfg(windows)]
+    command_process.args(["/C", command]);
     #[cfg(unix)]
     let mut command_process = {
         use std::os::unix::process::CommandExt;
@@ -123,6 +125,7 @@ fn read_bounded(mut stream: impl Read) -> Result<(Vec<u8>, bool), std::io::Error
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::run;
 
     #[cfg(unix)]
