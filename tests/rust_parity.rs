@@ -568,7 +568,7 @@ fn chat_jsonl_persists_turns_and_resume_sends_history() -> Result<(), Box<dyn st
     std::fs::write(
         global.join("config.json"),
         serde_json::to_vec(&serde_json::json!({
-            "provider":"fixture", "model":"test-model", "providers":{"fixture":{"url":endpoint,"key":"fixture-token"}}
+            "provider":"fixture", "model":"test-model", "providers":{"fixture":{"url":"http://127.0.0.1:9/v1","key":"base-token"}}
         }))?,
     )?;
     let server = std::thread::spawn(move || -> std::io::Result<Vec<serde_json::Value>> {
@@ -608,10 +608,14 @@ fn chat_jsonl_persists_turns_and_resume_sends_history() -> Result<(), Box<dyn st
         child.wait_with_output()
     }
 
+    let isolated_config = serde_json::json!({
+        "providers":{"fixture":{"url":endpoint,"key":"fixture-token"}}
+    });
+    let isolated_config_arg = format!("--config={isolated_config}");
     let first = run_chat(
         &home.0,
         &state_home,
-        &["chat", "--jsonl"],
+        &["--isolated", &isolated_config_arg, "chat", "--jsonl"],
         b"first question\n/exit\n",
     )?;
     assert!(
@@ -648,6 +652,10 @@ fn chat_jsonl_persists_turns_and_resume_sends_history() -> Result<(), Box<dyn st
         std::fs::read_to_string(state_home.join("chats").join(&id).join("messages.jsonl"))?;
     assert!(history.contains("first question"));
     assert!(history.contains("second answer"));
+    let saved_settings: serde_json::Value = serde_json::from_slice(&std::fs::read(
+        state_home.join("chats").join(&id).join("config.json"),
+    )?)?;
+    assert_eq!(saved_settings["providers"]["fixture"]["url"], endpoint);
     let requests = server.join().expect("fixture server panicked")?;
     assert_eq!(requests.len(), 2);
     let messages = requests[1]["messages"].as_array().expect("message history");

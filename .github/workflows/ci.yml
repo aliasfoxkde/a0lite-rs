@@ -59,3 +59,5 @@ jobs:
         run: rustup toolchain install stable --profile minimal
       - name: Test Windows personal config path mapping
         run: cargo +stable test --lib paths::tests::personal_root_removes_the_windows_drive_anchor --locked
+      - name: Test Windows atomic chat history replacement
+        run: cargo +stable test --lib chat_store::tests::chat_messages_round_trip_as_private_jsonl --locked

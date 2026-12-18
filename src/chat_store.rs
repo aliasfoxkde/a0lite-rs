@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const ID_LIMIT: usize = 32;
 const CHAT_FILE_LIMIT: u64 = 16 * 1024 * 1024;
+const CHAT_CONFIG_LIMIT: u64 = 1024 * 1024;
 const MESSAGE_LIMIT: usize = 10_000;
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -15,6 +16,7 @@ static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 pub struct Chat {
     pub id: String,
     pub messages: Vec<Value>,
+    pub settings: serde_json::Map<String, Value>,
     folder: PathBuf,
     _lock: File,
 }
@@ -69,6 +71,7 @@ impl Chat {
                     return Ok(Self {
                         id,
                         messages: Vec::new(),
+                        settings: serde_json::Map::new(),
                         folder,
                         _lock: lock,
                     });
@@ -105,12 +108,14 @@ impl Chat {
         {
             return Err("chat metadata does not match its ID or supported version".to_owned());
         }
+        let settings = read_chat_settings(&folder)?;
         let messages_file = folder.join("messages.jsonl");
         match fs::symlink_metadata(&messages_file) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(Self {
                     id: id.to_owned(),
                     messages: Vec::new(),
+                    settings,
                     folder,
                     _lock: lock,
                 });
@@ -139,6 +144,7 @@ impl Chat {
         Ok(Self {
             id: id.to_owned(),
             messages,
+            settings,
             folder,
             _lock: lock,
         })
@@ -161,6 +167,45 @@ impl Chat {
         }
         write_atomic(&self.folder.join("messages.jsonl"), &contents)
     }
+
+    pub fn save_settings(
+        &mut self,
+        settings: serde_json::Map<String, Value>,
+    ) -> Result<(), String> {
+        let mut contents = serde_json::to_vec_pretty(&Value::Object(settings.clone()))
+            .map_err(|error| error.to_string())?;
+        contents.push(b'\n');
+        if contents.len() as u64 > CHAT_CONFIG_LIMIT {
+            return Err("chat settings exceed the 1 MiB limit".to_owned());
+        }
+        write_atomic(&self.folder.join("config.json"), &contents)?;
+        self.settings = settings;
+        Ok(())
+    }
+}
+
+fn read_chat_settings(folder: &Path) -> Result<serde_json::Map<String, Value>, String> {
+    let path = folder.join("config.json");
+    let metadata = match fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(serde_json::Map::new());
+        }
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(format!("{} must be a regular file", path.display()));
+    }
+    if metadata.len() > CHAT_CONFIG_LIMIT {
+        return Err(format!("{} exceeds the 1 MiB limit", path.display()));
+    }
+    let data = fs::read(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let value: Value =
+        serde_json::from_slice(&data).map_err(|error| format!("{}: {error}", path.display()))?;
+    value
+        .as_object()
+        .cloned()
+        .ok_or_else(|| format!("Expected a JSON object in {}", path.display()))
 }
 
 pub fn list_chats(state_home: &Path) -> Result<Vec<ChatInfo>, String> {
@@ -361,7 +406,7 @@ fn write_atomic(path: &Path, contents: &[u8]) -> Result<(), String> {
     let result = (|| {
         file.write_all(contents)?;
         file.sync_all()?;
-        fs::rename(&temp, path)?;
+        atomic_replace(&temp, path)?;
         sync_directory(path.parent().expect("chat files have a parent"))?;
         Ok::<(), std::io::Error>(())
     })();
@@ -369,6 +414,42 @@ fn write_atomic(path: &Path, contents: &[u8]) -> Result<(), String> {
         let _ = fs::remove_file(&temp);
     }
     result.map_err(|error| format!("{}: {error}", path.display()))
+}
+
+#[cfg(not(windows))]
+fn atomic_replace(source: &Path, destination: &Path) -> Result<(), std::io::Error> {
+    fs::rename(source, destination)
+}
+
+#[cfg(windows)]
+fn atomic_replace(source: &Path, destination: &Path) -> Result<(), std::io::Error> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+    };
+
+    let source = source
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect::<Vec<_>>();
+    let destination = destination
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect::<Vec<_>>();
+    let replaced = unsafe {
+        MoveFileExW(
+            source.as_ptr(),
+            destination.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if replaced == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
 }
 
 #[cfg(unix)]
@@ -396,7 +477,7 @@ fn sync_directory(_: &Path) -> Result<(), std::io::Error> {
 #[cfg(test)]
 mod tests {
     use super::{Chat, clear_chat, list_chats};
-    use serde_json::json;
+    use serde_json::{Value, json};
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -433,6 +514,9 @@ mod tests {
             .push(json!({"role":"system","content":"private prompt"}));
         chat.messages.push(json!({"role":"user","content":"hello"}));
         chat.save().unwrap();
+        chat.messages
+            .push(json!({"role":"assistant","content":"world"}));
+        chat.save().unwrap();
         let id = chat.id.clone();
         let expected = chat.messages.clone();
         drop(chat);
@@ -452,6 +536,55 @@ mod tests {
                     .mode()
                     & 0o777,
                 0o600
+            );
+        }
+    }
+
+    #[test]
+    fn chat_settings_round_trip_as_private_json() {
+        let temp = TempDir::new();
+        let mut chat = Chat::create(&temp.0.join("state"), &temp.0).unwrap();
+        let expected = json!({"provider":"local","params":{"temperature":0.2}});
+        chat.save_settings(expected.as_object().unwrap().clone())
+            .unwrap();
+        let id = chat.id.clone();
+        drop(chat);
+        let loaded = Chat::open(&temp.0.join("state"), &id).unwrap();
+        assert_eq!(Value::Object(loaded.settings.clone()), expected);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(loaded.folder.join("config.json"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+        }
+    }
+
+    #[test]
+    fn chat_open_rejects_invalid_or_unsafe_local_settings() {
+        let temp = TempDir::new();
+        let state = temp.0.join("state");
+        let chat = Chat::create(&state, &temp.0).unwrap();
+        let id = chat.id.clone();
+        fs::write(chat.folder.join("config.json"), b"[]").unwrap();
+        drop(chat);
+        assert!(Chat::open(&state, &id).unwrap_err().contains("JSON object"));
+        #[cfg(unix)]
+        {
+            let config = state.join("chats").join(&id).join("config.json");
+            fs::remove_file(&config).unwrap();
+            let outside = temp.0.join("outside.json");
+            fs::write(&outside, b"{}").unwrap();
+            std::os::unix::fs::symlink(outside, &config).unwrap();
+            assert!(
+                Chat::open(&state, &id)
+                    .unwrap_err()
+                    .contains("regular file")
             );
         }
     }
