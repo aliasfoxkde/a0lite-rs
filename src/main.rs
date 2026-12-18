@@ -182,7 +182,11 @@ fn emit_turn_event(event: caffeine_cli::agent::TurnEvent, jsonl: bool) {
     let _ = stdout.flush();
 }
 
-fn chat(snapshot: &caffeine_cli::config::Snapshot, args: &[String]) -> ExitCode {
+fn chat(
+    mut snapshot: caffeine_cli::config::Snapshot,
+    args: &[String],
+    launch: &caffeine_cli::cli::Launch,
+) -> ExitCode {
     let mut jsonl = false;
     let mut allow_tools = false;
     let mut id = None;
@@ -228,24 +232,6 @@ fn chat(snapshot: &caffeine_cli::config::Snapshot, args: &[String]) -> ExitCode 
         Ok(cwd) => cwd,
         Err(error) => return fail("runtime_error", &error.to_string(), false, error_output, 1),
     };
-    let prompt = match caffeine_cli::agent::system_prompt(snapshot, &cwd) {
-        Ok(prompt) => prompt,
-        Err(error) => return fail("prompt_error", &error, false, error_output, 1),
-    };
-    let settings = serde_json::Value::Object(snapshot.settings.clone());
-    let (provider, model) = match caffeine_cli::provider::selected(&settings) {
-        Ok(selected) => selected,
-        Err(error) => return provider_failure(error, error_output),
-    };
-    if let Some(variable) = missing_credential(&provider, snapshot) {
-        return fail(
-            "missing_credential",
-            &format!("set the configured provider credential variable `{variable}`"),
-            false,
-            error_output,
-            1,
-        );
-    }
     let paths = match caffeine_cli::paths::Paths::from_environment(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("a0lite"),
     ) {
@@ -254,14 +240,52 @@ fn chat(snapshot: &caffeine_cli::config::Snapshot, args: &[String]) -> ExitCode 
     };
     let mut session = match id {
         Some(id) => match caffeine_cli::chat_store::Chat::open(&paths.state_home, id) {
-            Ok(chat) => chat,
+            Ok(chat) => Some(chat),
             Err(error) => return fail("chat_open_error", &error, false, error_output, 1),
         },
-        None => match caffeine_cli::chat_store::Chat::create(&paths.state_home, &cwd) {
-            Ok(chat) => chat,
-            Err(error) => return fail("chat_create_error", &error, false, error_output, 1),
-        },
+        None => None,
     };
+    if let Some(session) = &session {
+        caffeine_cli::config::merge(&mut snapshot.settings, &session.settings);
+    }
+    caffeine_cli::config::apply_launch_overrides(&mut snapshot, launch.config.as_ref());
+    let prompt = match caffeine_cli::agent::system_prompt(&snapshot, &cwd) {
+        Ok(prompt) => prompt,
+        Err(error) => return fail("prompt_error", &error, false, error_output, 1),
+    };
+    let settings = serde_json::Value::Object(snapshot.settings.clone());
+    let (provider, model) = match caffeine_cli::provider::selected(&settings) {
+        Ok(selected) => selected,
+        Err(error) => return provider_failure(error, error_output),
+    };
+    if let Some(variable) = missing_credential(&provider, &snapshot) {
+        return fail(
+            "missing_credential",
+            &format!("set the configured provider credential variable `{variable}`"),
+            false,
+            error_output,
+            1,
+        );
+    }
+    if session.is_none() {
+        session = Some(
+            match caffeine_cli::chat_store::Chat::create(&paths.state_home, &cwd) {
+                Ok(chat) => chat,
+                Err(error) => return fail("chat_create_error", &error, false, error_output, 1),
+            },
+        );
+        if launch.isolated {
+            let settings = launch.config.clone().unwrap_or_default();
+            if let Err(error) = session
+                .as_mut()
+                .expect("new chat was created")
+                .save_settings(settings)
+            {
+                return fail("chat_config_save_error", &error, false, error_output, 1);
+            }
+        }
+    };
+    let mut session = session.expect("chat is open");
     if jsonl {
         println!(
             "{}",
@@ -305,7 +329,7 @@ fn chat(snapshot: &caffeine_cli::config::Snapshot, args: &[String]) -> ExitCode 
             caffeine_cli::agent::TurnRequest {
                 provider: &provider,
                 model: &model,
-                snapshot,
+                snapshot: &snapshot,
                 system_prompt: prompt.clone(),
                 input: text,
                 messages: &mut session.messages,
@@ -475,13 +499,18 @@ fn chat_management(args: &[String]) -> Option<ExitCode> {
 fn load_snapshot(
     launch: &caffeine_cli::cli::Launch,
 ) -> Result<caffeine_cli::config::Snapshot, String> {
+    let mut snapshot = load_base_snapshot()?;
+    caffeine_cli::config::apply_launch_overrides(&mut snapshot, launch.config.as_ref());
+    Ok(snapshot)
+}
+
+fn load_base_snapshot() -> Result<caffeine_cli::config::Snapshot, String> {
     let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
     let paths = caffeine_cli::paths::Paths::from_environment(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("a0lite"),
     )?;
     let roots = paths.roots(&cwd, &paths.trust_answers(), false)?;
     let mut snapshot = caffeine_cli::config::load(&roots)?;
-    caffeine_cli::config::apply_launch_overrides(&mut snapshot, launch.config.as_ref());
     snapshot.environment.extend(
         std::env::vars_os()
             .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?))),
@@ -661,15 +690,6 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if launch.isolated {
-        return fail(
-            "isolated_sessions_not_implemented",
-            "isolated chat state is not implemented in the native runtime",
-            false,
-            ErrorOutput::Human,
-            2,
-        );
-    }
     if launch
         .session
         .as_deref()
@@ -750,6 +770,15 @@ fn main() -> ExitCode {
             .command
             .first()
             .is_some_and(|command| command == "chat");
+    if launch.isolated && !chat_command {
+        return fail(
+            "unsupported_launch_option",
+            "--isolated is supported only when starting or resuming a chat",
+            false,
+            ErrorOutput::Human,
+            2,
+        );
+    }
     let status_command = launch
         .command
         .first()
@@ -828,6 +857,19 @@ fn main() -> ExitCode {
 
     if chat_command {
         let chat_args = launch.command.get(1..).unwrap_or_default();
+        if launch.isolated
+            && chat_args
+                .first()
+                .is_some_and(|action| matches!(action.as_str(), "list" | "clear" | "export"))
+        {
+            return fail(
+                "unsupported_launch_option",
+                "--isolated applies only to an interactive chat",
+                false,
+                ErrorOutput::Human,
+                2,
+            );
+        }
         if let Some(result) = chat_management(chat_args) {
             return result;
         }
@@ -836,7 +878,7 @@ fn main() -> ExitCode {
         } else {
             ErrorOutput::Human
         };
-        let snapshot = match load_snapshot(&launch) {
+        let snapshot = match load_base_snapshot() {
             Ok(snapshot) => snapshot,
             Err(error) => return fail("config_error", &error, false, error_output, 1),
         };
@@ -854,7 +896,7 @@ fn main() -> ExitCode {
             }
             _ => chat_args,
         };
-        return chat(&snapshot, args);
+        return chat(snapshot, args, &launch);
     }
 
     let snapshot = match load_snapshot(&launch) {

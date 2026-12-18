@@ -12,7 +12,7 @@ One Rust runtime serves the native CLI, local API, MCP, ACP, and later GUI clien
 - `chat` and bare `caffeine` start an interactive session; `caffeine chat <id>` resumes it. Messages are stored as bounded JSONL with atomic replacement and restrictive Unix permissions. Shell access requires the per-invocation `--tools` grant.
 - Cancellation, session-local settings, general Python command registry, API/MCP/ACP, and executable plugin system remain incomplete.
 - Phase 1 is merged in `db366ed`; phase 2 create/resume and chat management are merged in `7f6c739` and `863f741`. The `native-chat-locking` branch adds exclusive per-chat process locks; local Harness validation passed 35 library and 14 process/parity tests plus format, Clippy, and release build.
-- The local `caffeine` install points to the verified chat-locking binary at `~/.local/share/caffeine-cli/releases/local-chat-locking-20261218b/`; prior local builds remain available as `caffeine-prior-locking`, `caffeine-prior-management`, `caffeine-prior-chat`, and `caffeine-prior-local`, while `caffeine-previous` retains the official release binary. Python `a0lite` was not replaced.
+- The local `caffeine` install points to the verified `main` binary at `~/.local/share/caffeine-cli/releases/local-main-49dae7c-20261218/`; earlier local builds remain available by versioned path and aliases, while `caffeine-previous` retains the official release binary. Python `a0lite` was not replaced.
 - Existing checks and release facts are maintained in [QUALITY_PLAN.md](QUALITY_PLAN.md). Re-read CI and GitHub state before release actions.
 
 ## Phase 0 — Land the verified baseline
@@ -56,7 +56,7 @@ An explicitly granted `caffeine ask --tools ...` can complete a provider → ter
 - [x] Verify bare native startup, cross-process resume, persisted transcript, chat listing/export/clear, corrupted-history deletion, exclusive locking, permissions, formatting, tests, Clippy, and release build through backend-fixed Harness.
 - [ ] Add cancellation and shutdown handling; persist a consistent incomplete-turn state and report whether a tool may still be running.
 - [x] Prevent concurrent opens/clears of the same chat with an OS-level exclusive lock; separate chat IDs remain independent.
-- [ ] Implement session-local settings snapshots and isolated-chat overrides.
+- [x] Persist bounded `--config` overrides as a private per-chat layer for new `--isolated` chats; resume merges that saved layer before process-local launch overrides.
 - [ ] Port command aliases and argument normalization from the Python registry; preserve output shape where AI automation depends on it.
 - [ ] Differential-test create, resume, clear, malformed history, permission failure, interrupted writes, and parallel chat behavior against the Python oracle.
 

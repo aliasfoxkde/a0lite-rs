@@ -6,6 +6,7 @@ This document describes verified runtime boundaries and remaining security work.
 
 - Provider settings are loaded into a process-local snapshot. Inherited environment variables override `.env` values. Values are not printed by `models`; provider errors redact configured keys and headers.
 - Chat histories are bounded, stored separately under `CAFFEINE_HOME`, and protected by per-chat exclusive process locks; an active chat cannot be resumed or deleted concurrently.
+- Isolated chat overrides are capped at 1 MiB and written as private `config.json` files inside the chat directory. Values are JSON configuration, not transcript messages, and are not emitted in events.
 - Native model discovery is read-only and limited to the configured OpenAI-compatible chat API. `ask` is stateless; `chat` persists bounded conversation messages under the separate native state home.
 - Project config and instruction files are included only when the project trust snapshot allows them. Plugin manifests are parsed as bounded data; Rust does not execute plugins.
 - The retained Python reference can execute terminal tools and Python extensions when invoked directly as `a0lite`; it is not launched by the Caffeine binary. Treat it as a fully capable local agent and only run it in workspaces and with credentials you trust.

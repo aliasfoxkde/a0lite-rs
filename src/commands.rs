@@ -62,11 +62,11 @@ const LAUNCH_OPTIONS: &[OptionInfo] = &[
     },
     OptionInfo {
         name: "--config=<json-object>",
-        behavior: "Load process-local config overrides; ask and models read provider settings.",
+        behavior: "Load process-local overrides for ask, models, or chat; chat-local saved overrides take lower precedence.",
     },
     OptionInfo {
         name: "--isolated",
-        behavior: "Rejected with an explicit error; isolated chat settings are not implemented.",
+        behavior: "Create a private per-chat config layer that is applied again when the chat resumes.",
     },
     OptionInfo {
         name: "--session=<id>",
