@@ -141,10 +141,11 @@ fn config_command(args: &[String]) -> Option<ExitCode> {
                 Ok(snapshot) => snapshot,
                 Err(error) => return Some(fail("config_error", &error, false, output, 1)),
             };
-            let value = match caffeine_cli::config::get_value(&snapshot.settings, &args[2]) {
+            let mut settings = serde_json::Value::Object(snapshot.settings);
+            redact_config(&mut settings);
+            let settings = settings.as_object().expect("config snapshot is an object");
+            let value = match caffeine_cli::config::get_value(settings, &args[2]) {
                 Ok(Some(value)) => {
-                    let mut value = value.clone();
-                    redact_config(&mut value);
                     serde_json::json!({"found":true,"value":value})
                 }
                 Ok(None) => serde_json::json!({"found":false}),
