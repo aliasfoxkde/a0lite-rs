@@ -1,0 +1,674 @@
+use reqwest::blocking::{Client, Response};
+use reqwest::header::{
+    AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, USER_AGENT,
+};
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read};
+use std::sync::OnceLock;
+use std::time::Duration;
+
+const ERROR_BODY_LIMIT: usize = 500;
+const MODEL_BODY_LIMIT: usize = 8 * 1024 * 1024;
+const STREAM_LINE_LIMIT: usize = 8 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailureKind {
+    Retryable,
+    Permanent,
+}
+
+#[derive(Debug)]
+pub struct ProviderError {
+    pub kind: FailureKind,
+    pub message: String,
+}
+
+impl std::fmt::Display for ProviderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ProviderError {}
+
+#[derive(Debug, Clone)]
+pub struct Provider {
+    pub name: String,
+    pub url: String,
+    pub key: String,
+    pub api: String,
+    pub body: Map<String, Value>,
+    pub headers: BTreeMap<String, String>,
+}
+
+impl Provider {
+    pub fn from_settings(name: &str, settings: &Value) -> Result<Self, ProviderError> {
+        let settings = settings
+            .as_object()
+            .ok_or_else(|| permanent("provider settings must be an object"))?;
+        let url = settings
+            .get("url")
+            .and_then(Value::as_str)
+            .filter(|url| !url.is_empty())
+            .ok_or_else(|| permanent(format!("provider {name} has no URL")))?;
+        let default_key = format!(
+            "${}_API_KEY",
+            name.chars()
+                .map(|c| if c.is_ascii_alphanumeric() {
+                    c.to_ascii_uppercase()
+                } else {
+                    '_'
+                })
+                .collect::<String>()
+        );
+        let key = settings
+            .get("key")
+            .and_then(Value::as_str)
+            .unwrap_or(&default_key)
+            .to_owned();
+        let api = settings
+            .get("api")
+            .and_then(Value::as_str)
+            .unwrap_or("chat")
+            .to_owned();
+        let body = settings
+            .get("body")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let mut headers = BTreeMap::new();
+        if let Some(values) = settings.get("headers").and_then(Value::as_object) {
+            for (key, value) in values {
+                if let Some(value) = value.as_str() {
+                    headers.insert(key.clone(), value.to_owned());
+                }
+            }
+        }
+        Ok(Self {
+            name: name.to_owned(),
+            url: url.trim_end_matches('/').to_owned(),
+            key,
+            api,
+            body,
+            headers,
+        })
+    }
+
+    fn resolved_headers(
+        &self,
+        environment: &BTreeMap<String, String>,
+    ) -> Result<HeaderMap, ProviderError> {
+        let mut headers = HeaderMap::new();
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        headers.insert(USER_AGENT, HeaderValue::from_static("a0lite"));
+        let key = resolve(&self.key, environment);
+        if !key.is_empty() {
+            let value = HeaderValue::from_str(&format!("Bearer {key}"))
+                .map_err(|_| permanent("provider authorization header is invalid"))?;
+            headers.insert(AUTHORIZATION, value);
+        }
+        for (name, value) in &self.headers {
+            let name = HeaderName::from_bytes(name.as_bytes())
+                .map_err(|_| permanent("provider header name is invalid"))?;
+            let value = HeaderValue::from_str(&resolve(value, environment))
+                .map_err(|_| permanent("provider header value is invalid"))?;
+            headers.insert(name, value);
+        }
+        Ok(headers)
+    }
+
+    pub fn models(
+        &self,
+        environment: &BTreeMap<String, String>,
+    ) -> Result<Vec<String>, ProviderError> {
+        self.require_chat_api()?;
+        let client = client()?;
+        let response = client
+            .get(format!("{}/models", self.url))
+            .headers(self.resolved_headers(environment)?)
+            .send()
+            .map_err(|_| unavailable(format!("{} cannot be reached", self.name)))?;
+        let response = checked(self, response, environment)?;
+        let mut bytes = Vec::new();
+        response
+            .take(MODEL_BODY_LIMIT as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| unavailable(format!("{} model response failed", self.name)))?;
+        if bytes.len() > MODEL_BODY_LIMIT {
+            return Err(permanent(format!(
+                "{} model response exceeded the size limit",
+                self.name
+            )));
+        }
+        let value: Value = serde_json::from_slice(&bytes).map_err(|error| {
+            permanent(format!(
+                "{} returned invalid model data: {error}",
+                self.name
+            ))
+        })?;
+        let data = value
+            .get("data")
+            .and_then(Value::as_array)
+            .ok_or_else(|| permanent(format!("{} returned invalid model data", self.name)))?;
+        let mut models: Vec<String> = data
+            .iter()
+            .filter_map(|model| model.get("id").and_then(Value::as_str).map(str::to_owned))
+            .collect();
+        models.sort();
+        Ok(models)
+    }
+
+    pub fn chat_completions<F, C>(
+        &self,
+        model: &str,
+        messages: &[Value],
+        tools: &[Value],
+        environment: &BTreeMap<String, String>,
+        mut on_text: F,
+        mut on_tool_call: C,
+    ) -> Result<ProviderReply, ProviderError>
+    where
+        F: FnMut(&str),
+        C: FnMut(),
+    {
+        self.require_chat_api()?;
+        let mut plain_messages = Vec::with_capacity(messages.len());
+        for message in messages {
+            if let Some(object) = message.as_object() {
+                let mut plain = object.clone();
+                plain.remove("_extras");
+                plain_messages.push(Value::Object(plain));
+            } else {
+                plain_messages.push(message.clone());
+            }
+        }
+        let mut body = json!({"model": model, "messages": plain_messages, "stream": true, "stream_options": {"include_usage": true}});
+        if !tools.is_empty() {
+            body["tools"] = Value::Array(tools.to_vec());
+        }
+        if let Some(overrides) = body.as_object_mut() {
+            for (key, value) in &self.body {
+                overrides.insert(key.clone(), value.clone());
+            }
+        }
+        let response = client()?
+            .post(format!("{}/chat/completions", self.url))
+            .headers(self.resolved_headers(environment)?)
+            .json(&body)
+            .send()
+            .map_err(|_| unavailable(format!("{} request failed", self.name)))?;
+        let response = checked(self, response, environment)?;
+        self.consume_events(response, environment, &mut on_text, &mut on_tool_call)
+    }
+
+    fn require_chat_api(&self) -> Result<(), ProviderError> {
+        if self.api == "chat" {
+            Ok(())
+        } else {
+            Err(permanent(format!(
+                "{} uses unsupported provider API: {}",
+                self.name, self.api
+            )))
+        }
+    }
+
+    fn consume_events<F, C>(
+        &self,
+        response: Response,
+        environment: &BTreeMap<String, String>,
+        on_text: &mut F,
+        on_tool_call: &mut C,
+    ) -> Result<ProviderReply, ProviderError>
+    where
+        F: FnMut(&str),
+        C: FnMut(),
+    {
+        let mut reply = json!({"role": "assistant", "content": ""});
+        let mut reasoning = String::new();
+        let mut usage = Value::Object(Map::new());
+        let mut reader = BufReader::new(response);
+        let mut bytes = Vec::new();
+        loop {
+            if !read_event_line(&mut reader, &mut bytes, &self.name)? {
+                break;
+            }
+            if bytes.last() == Some(&b'\n') {
+                bytes.pop();
+            }
+            if bytes.last() == Some(&b'\r') {
+                bytes.pop();
+            }
+            let line = std::str::from_utf8(&bytes)
+                .map_err(|_| permanent(format!("{} returned invalid stream data", self.name)))?;
+            let Some(data) = line.strip_prefix("data:") else {
+                continue;
+            };
+            let data = data.trim();
+            if data == "[DONE]" {
+                break;
+            }
+            if data.is_empty() {
+                continue;
+            }
+            let event: Value = serde_json::from_str(data).map_err(|error| {
+                permanent(format!(
+                    "{} returned invalid stream data: {error}",
+                    self.name
+                ))
+            })?;
+            if let Some(error) = event.get("error") {
+                let code = error.get("code").and_then(status_code);
+                let message = redact(&format!("{}: {error}", self.name), self, environment);
+                return Err(if code.is_some_and(retryable_status) {
+                    unavailable(message)
+                } else {
+                    permanent(message)
+                });
+            }
+            if let Some(values) = event.get("usage").and_then(Value::as_object)
+                && let Some(current) = usage.as_object_mut()
+            {
+                current.extend(
+                    values
+                        .iter()
+                        .map(|(key, value)| (key.clone(), value.clone())),
+                );
+            }
+            if let Some(choices) = event.get("choices").and_then(Value::as_array) {
+                for choice in choices {
+                    let Some(delta) = choice.get("delta").and_then(Value::as_object) else {
+                        continue;
+                    };
+                    if let Some(text) = delta
+                        .get("content")
+                        .and_then(Value::as_str)
+                        .filter(|text| !text.is_empty())
+                    {
+                        let is_first = reply["content"].as_str().unwrap_or_default().is_empty();
+                        let text = if is_first { text.trim_start() } else { text };
+                        if !text.is_empty() {
+                            reply["content"] = Value::String(format!(
+                                "{}{}",
+                                reply["content"].as_str().unwrap_or_default(),
+                                text
+                            ));
+                            on_text(text);
+                        }
+                    }
+                    for key in ["reasoning_content", "reasoning"] {
+                        if let Some(text) = delta.get(key).and_then(Value::as_str) {
+                            reasoning.push_str(text);
+                            break;
+                        }
+                    }
+                    if let Some(calls) = delta.get("tool_calls").and_then(Value::as_array) {
+                        for piece in calls {
+                            on_tool_call();
+                            merge_tool_call(&mut reply, piece);
+                        }
+                    }
+                }
+            }
+        }
+        if !reasoning.trim().is_empty() {
+            reply["_extras"] = json!({"llm.reasoning": reasoning.trim()});
+        }
+        Ok(ProviderReply {
+            message: reply,
+            usage,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProviderReply {
+    pub message: Value,
+    pub usage: Value,
+}
+
+pub fn selected(settings: &Value) -> Result<(Provider, String), ProviderError> {
+    let name = settings
+        .get("provider")
+        .and_then(Value::as_str)
+        .ok_or_else(|| permanent("No model is set. Run /model to choose one."))?;
+    let model = settings
+        .get("model")
+        .and_then(Value::as_str)
+        .filter(|model| !model.is_empty())
+        .ok_or_else(|| permanent("No model is set. Run /model to choose one."))?;
+    let provider = settings
+        .get("providers")
+        .and_then(|providers| providers.get(name))
+        .ok_or_else(|| permanent("No model is set. Run /model to choose one."))?;
+    Ok((Provider::from_settings(name, provider)?, model.to_owned()))
+}
+
+fn merge_tool_call(reply: &mut Value, piece: &Value) {
+    let calls = reply
+        .as_object_mut()
+        .expect("assistant message is an object")
+        .entry("tool_calls")
+        .or_insert_with(|| json!([]))
+        .as_array_mut()
+        .expect("tool_calls is an array");
+    let index = piece
+        .get("index")
+        .and_then(Value::as_u64)
+        .unwrap_or(calls.len() as u64) as usize;
+    if index >= calls.len() {
+        calls.push(json!({"id":"", "type":"function", "function":{"name":"", "arguments":""}}));
+    }
+    let call_count = calls.len();
+    let call = &mut calls[index.min(call_count - 1)];
+    if let Some(id) = piece
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+    {
+        call["id"] = json!(id);
+    } else if call["id"].as_str().unwrap_or_default().is_empty() {
+        call["id"] = json!(format!("call_{call_count}"));
+    }
+    if let Some(function) = piece.get("function") {
+        for key in ["name", "arguments"] {
+            if let Some(text) = function.get(key).and_then(Value::as_str) {
+                call["function"][key] = json!(format!(
+                    "{}{}",
+                    call["function"][key].as_str().unwrap_or_default(),
+                    text
+                ));
+            }
+        }
+    }
+}
+
+fn client() -> Result<Client, ProviderError> {
+    static CLIENT: OnceLock<Result<Client, String>> = OnceLock::new();
+    match CLIENT.get_or_init(|| {
+        Client::builder()
+            .timeout(Duration::from_secs(600))
+            .build()
+            .map_err(|_| "HTTP client initialization failed".to_owned())
+    }) {
+        Ok(client) => Ok(client.clone()),
+        Err(message) => Err(unavailable(message.clone())),
+    }
+}
+
+fn checked(
+    provider: &Provider,
+    response: Response,
+    environment: &BTreeMap<String, String>,
+) -> Result<Response, ProviderError> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
+    let kind = if retryable_status(status.as_u16()) {
+        FailureKind::Retryable
+    } else {
+        FailureKind::Permanent
+    };
+    let mut body = Vec::new();
+    let _ = response
+        .take(ERROR_BODY_LIMIT as u64)
+        .read_to_end(&mut body);
+    let body = String::from_utf8_lossy(&body);
+    let body = redact(body.trim(), provider, environment);
+    let message = format!("{} answered {}: {}", provider.name, status.as_u16(), body);
+    Err(ProviderError { kind, message })
+}
+
+fn redact(body: &str, provider: &Provider, environment: &BTreeMap<String, String>) -> String {
+    let mut body = body.to_owned();
+    let key = resolve(&provider.key, environment);
+    if !key.is_empty() {
+        body = body.replace(&key, "[redacted]");
+    }
+    for value in provider
+        .headers
+        .values()
+        .map(|value| resolve(value, environment))
+    {
+        if !value.is_empty() {
+            body = body.replace(&value, "[redacted]");
+        }
+    }
+    body
+}
+
+fn retryable_status(status: u16) -> bool {
+    status == 408 || status == 429 || status >= 500
+}
+
+fn read_event_line(
+    reader: &mut impl BufRead,
+    line: &mut Vec<u8>,
+    provider: &str,
+) -> Result<bool, ProviderError> {
+    line.clear();
+    loop {
+        let available = reader
+            .fill_buf()
+            .map_err(|_| unavailable(format!("{provider} stream failed")))?;
+        if available.is_empty() {
+            return Ok(!line.is_empty());
+        }
+        let count = available
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map_or(available.len(), |index| index + 1);
+        if line.len() + count > STREAM_LINE_LIMIT {
+            return Err(permanent(format!(
+                "{provider} stream event exceeded the size limit"
+            )));
+        }
+        let chunk = available[..count].to_vec();
+        let ended = chunk.last() == Some(&b'\n');
+        reader.consume(count);
+        line.extend_from_slice(&chunk);
+        if ended {
+            return Ok(true);
+        }
+    }
+}
+
+fn status_code(value: &Value) -> Option<u16> {
+    value
+        .as_u64()
+        .and_then(|code| u16::try_from(code).ok())
+        .or_else(|| value.as_str().and_then(|code| code.parse().ok()))
+}
+fn resolve(value: &str, environment: &BTreeMap<String, String>) -> String {
+    value
+        .strip_prefix('$')
+        .map(|key| environment.get(key).cloned().unwrap_or_default())
+        .unwrap_or_else(|| value.to_owned())
+}
+fn permanent(message: impl Into<String>) -> ProviderError {
+    ProviderError {
+        kind: FailureKind::Permanent,
+        message: message.into(),
+    }
+}
+fn unavailable(message: impl Into<String>) -> ProviderError {
+    ProviderError {
+        kind: FailureKind::Retryable,
+        message: message.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+
+    fn fixture(status: &str, body: String) -> (String, thread::JoinHandle<String>) {
+        let status = status.to_owned();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let worker = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0_u8; 4096];
+            loop {
+                let count = stream.read(&mut chunk).unwrap();
+                if count == 0 {
+                    break;
+                }
+                request.extend_from_slice(&chunk[..count]);
+                let Some(end) = request.windows(4).position(|window| window == b"\r\n\r\n") else {
+                    continue;
+                };
+                let headers = String::from_utf8_lossy(&request[..end]).to_ascii_lowercase();
+                let length = headers
+                    .lines()
+                    .find_map(|line| {
+                        line.strip_prefix("content-length: ")
+                            .and_then(|value| value.parse::<usize>().ok())
+                    })
+                    .unwrap_or(0);
+                if request.len() >= end + 4 + length {
+                    break;
+                }
+            }
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+            String::from_utf8_lossy(&request).into_owned()
+        });
+        (format!("http://{address}/v1"), worker)
+    }
+
+    fn provider(url: String) -> Provider {
+        Provider {
+            name: "fixture".into(),
+            url,
+            key: "$FIXTURE_KEY".into(),
+            api: "chat".into(),
+            body: Map::new(),
+            headers: BTreeMap::from([("X-Test".into(), "$FIXTURE_HEADER".into())]),
+        }
+    }
+
+    fn environment() -> BTreeMap<String, String> {
+        BTreeMap::from([
+            ("FIXTURE_KEY".into(), "test-token".into()),
+            ("FIXTURE_HEADER".into(), "present".into()),
+        ])
+    }
+
+    #[test]
+    fn models_are_sorted_and_auth_is_resolved_from_the_snapshot() {
+        let (url, worker) = fixture(
+            "200 OK",
+            r#"{"data":[{"id":"z-model"},{"id":"a-model"}]}"#.into(),
+        );
+        let models = provider(url).models(&environment()).unwrap();
+        assert_eq!(models, ["a-model", "z-model"]);
+        let request = worker.join().unwrap().to_ascii_lowercase();
+        assert!(request.contains("authorization: bearer test-token"));
+        assert!(request.contains("x-test: present"));
+    }
+
+    #[test]
+    fn streamed_reply_strips_extras_and_collects_reasoning_usage_and_tool_deltas() {
+        let events = [
+            json!({"choices":[{"delta":{"content":"  hello ","reasoning_content":"private "}}]}),
+            json!({"choices":[{"delta":{"content":"world","reasoning":"thought","tool_calls":[{"index":0,"id":"call-1","function":{"name":"read","arguments":"{\"path\":"}}]}}]}),
+            json!({"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"a\"}"}}]}}],"usage":{"prompt_tokens":4,"completion_tokens":2,"total_tokens":6}}),
+        ].into_iter().map(|event| format!("data: {event}\n\n")).collect::<String>() + "data: [DONE]\n\n";
+        let (url, worker) = fixture("200 OK", events);
+        let messages = vec![json!({"role":"user","content":"hi","_extras":{"private":true}})];
+        let mut chunks = Vec::new();
+        let mut endpoint = provider(url);
+        endpoint.body.insert("temperature".into(), json!(0.2));
+        let tools = [json!({"type":"function","function":{"name":"read"}})];
+        let mut tool_pieces = 0;
+        let result = endpoint
+            .chat_completions(
+                "fixture-model",
+                &messages,
+                &tools,
+                &environment(),
+                |text| chunks.push(text.to_owned()),
+                || tool_pieces += 1,
+            )
+            .unwrap();
+        assert_eq!(result.message["content"], "hello world");
+        assert_eq!(
+            result.message["_extras"]["llm.reasoning"],
+            "private thought"
+        );
+        assert_eq!(result.message["tool_calls"][0]["function"]["name"], "read");
+        assert_eq!(
+            result.message["tool_calls"][0]["function"]["arguments"],
+            "{\"path\":\"a\"}"
+        );
+        assert_eq!(result.usage["total_tokens"], 6);
+        assert_eq!(chunks, ["hello ", "world"]);
+        assert_eq!(tool_pieces, 2);
+        let request = worker.join().unwrap();
+        assert!(request.to_ascii_lowercase().contains("user-agent: a0lite"));
+        let (_, body) = request.split_once("\r\n\r\n").unwrap();
+        let value: Value = serde_json::from_str(body).unwrap();
+        assert_eq!(value["stream"], true);
+        assert_eq!(value["stream_options"]["include_usage"], true);
+        assert_eq!(value["temperature"], 0.2);
+        assert_eq!(value["tools"][0]["function"]["name"], "read");
+        assert!(value["messages"][0].get("_extras").is_none());
+    }
+
+    #[test]
+    fn transient_status_is_retryable_and_error_body_is_bounded() {
+        let (url, worker) = fixture("503 Service Unavailable", "x".repeat(2000));
+        let error = provider(url).models(&environment()).unwrap_err();
+        worker.join().unwrap();
+        assert_eq!(error.kind, FailureKind::Retryable);
+        assert!(error.message.len() <= 550);
+    }
+
+    #[test]
+    fn client_errors_are_permanent() {
+        let (url, worker) = fixture("400 Bad Request", "invalid test-token present".into());
+        let error = provider(url).models(&environment()).unwrap_err();
+        worker.join().unwrap();
+        assert_eq!(error.kind, FailureKind::Permanent);
+        assert!(error.message.contains("fixture answered 400: invalid"));
+        assert!(!error.message.contains("test-token"));
+        assert!(!error.message.contains("present"));
+    }
+
+    #[test]
+    fn custom_provider_apis_fail_closed_instead_of_using_chat_completions() {
+        let settings = json!({"url":"http://127.0.0.1:1/v1","api":"gemini"});
+        let provider = Provider::from_settings("custom", &settings).unwrap();
+        let error = provider.models(&environment()).unwrap_err();
+        assert_eq!(error.kind, FailureKind::Permanent);
+        assert_eq!(
+            error.message,
+            "custom uses unsupported provider API: gemini"
+        );
+    }
+
+    #[test]
+    fn streamed_rate_limit_is_retryable_and_echoed_credentials_are_redacted() {
+        let (url, worker) = fixture(
+            "200 OK",
+            "data: {\"error\":{\"code\":429,\"message\":\"test-token present\"}}\n\n".into(),
+        );
+        let error = provider(url)
+            .chat_completions("fixture-model", &[], &[], &environment(), |_| {}, || {})
+            .unwrap_err();
+        worker.join().unwrap();
+        assert_eq!(error.kind, FailureKind::Retryable);
+        assert!(!error.message.contains("test-token"));
+        assert!(!error.message.contains("present"));
+    }
+}

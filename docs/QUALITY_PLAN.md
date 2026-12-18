@@ -7,9 +7,11 @@ Audit baseline: 2026-12-18. Project: Caffeine-cli. Repository: `aliasfoxkde/caff
 - Python remains the behavioral reference. Native Rust supports `--version`, bounded `help`/`help --json`, launch validation, and `pipe --check`. Bare startup and unported commands now hand off to the installed `a0lite` compatibility runtime; bare startup asks it to create an isolated chat config. This makes the command usable but is not native feature parity.
 - Rust currently has read-only plugin manifest parsing and trusted-root discovery. This is not plugin execution: no worker starts, no capability is granted, and the discovery module is not yet wired into main startup.
 - The Rust library can resolve trusted roots, load layered JSON and `.env` snapshots, and apply launch overrides. Native supported commands do not yet use provider settings. `CAFFEINE_HOME` owns native state; the compatibility subprocess uses A0 Lite's settings and chat store, and honors `A0LITE_HOME`.
+- The `feat/openai-compatible-provider` branch contains a native OpenAI-compatible provider client with loopback contract fixtures. It is not yet called by a CLI command or an agent turn, so provider support and Rust agent execution remain incomplete.
+- The locked `reqwest` client adds 89 unique packages to the normal dependency tree. The 484,536-byte Linux binary still excludes that client because no executable path consumes it yet; linkage and size must be measured again when the runtime integrates it. The current stripped executable dynamically needs glibc and libgcc.
 - The required product shape is one transport-independent runtime behind CLI, local API, MCP, ACP and a GUI. AI/automation responses should be typed, compact and bounded; logs and indexed knowledge support recovery without forcing transcript dumps.
 - The Cargo package is `caffeine-cli` version `0.1.0`; its executable is `caffeine`. The retained Python package remains `a0lite` for behavioral tests only. An official Linux prototype release is published; agent runtime parity remains incomplete.
-- Current official Linux x86_64 prototype release [`v0.1.0.abdbd4b561af1f859c57e0b744519a6e6977a5e5`](https://github.com/aliasfoxkde/caffeine-cli/releases/tag/v0.1.0.abdbd4b561af1f859c57e0b744519a6e6977a5e5) publishes `caffeine-linux-x86_64`, `caffeine-amortyx`, and SHA-256 sums. Both assets verified locally; the installed `caffeine` and `caffeine-amortyx` launch interactive sessions from a clean temporary project. Previous release binaries and Python launchers remain installed.
+- Current official Linux x86_64 prototype release [`v0.1.0.45b85075e3318faff01f3bbbb6540344cd029a86`](https://github.com/aliasfoxkde/caffeine-cli/releases/tag/v0.1.0.45b85075e3318faff01f3bbbb6540344cd029a86) publishes `caffeine-linux-x86_64`, `caffeine-amortyx`, and SHA-256 sums. The downloaded assets verified locally. The installed `caffeine` passes version and pipe checks; its Amortyx wrapper starts from `/tmp` and completes a real configured request. Previous release binaries and Python launchers remain installed.
 - The local `upstream` Git remote is removed and the GitHub repository is renamed and detached from the fork network (verified 2026-12-17: `isFork=false`, `parent=null`). Continue periodic read-only audits of the original A0 Lite source; do not reconnect or merge it wholesale.
 - Latest original A0 Lite history was audited through v0.14.0. Applicable Rust work is tracked in [issue #1](https://github.com/aliasfoxkde/caffeine-cli/issues/1) (terminal argument normalization) and [issue #2](https://github.com/aliasfoxkde/caffeine-cli/issues/2) (portable backend traits). The optional community plugin index is deferred. See `docs/UPSTREAM_AUDIT.md`.
 - Release target classes are explicit: Linux/macOS/Windows can provide the full local CLI/service after native process parity; iOS/Android and browser/WASM are authenticated clients of that service, with local capability differences documented. No mobile or browser target has been built yet.
@@ -37,7 +39,7 @@ Audit baseline: 2026-12-18. Project: Caffeine-cli. Repository: `aliasfoxkde/caff
 | Priority | Gap | Required result before advancing |
 |---|---|---|
 | P0 — resolved by compatibility bridge | Bare startup previously exited 2; native runtime is incomplete | Bare startup opens `a0lite --isolated`; unported commands are forwarded. `caffeine-amortyx` routes through its credential-aware launcher, and missing runtimes return a clear error. The bridge is explicitly temporary and is not Rust parity. |
-| P1 | No native provider or agent loop | Port OpenAI-compatible config/models/SSE, then tool calling, retries, cancellation and agent-turn state. Validate against localhost fixtures and paired Amortyx requests. |
+| P1 | Provider client is not integrated; no native agent loop | Finish the client contract, then consume the immutable settings snapshot from a native model probe and agent turn. Add retry policy, cancellation, tools and bounded history after the client is wired. Validate with loopback parity fixtures and paired Amortyx requests. |
 | P2 | Rust commands, settings and persistence are partial | Port the dynamic command registry, exact errors/aliases, config save/forget, per-process snapshots, chat history, resume/clear and atomic writes. Differential-test observable outputs and disk state. |
 | P3 | No native terminal lifecycle or automation transports | Implement bounded persistent terminal execution and shared request/events; add local API, MCP stdio and ACP adapters with authentication/session boundaries tested. |
 | P4 | Plugin discovery is read-only | Add declarative config/format rules and safe conversion tooling. Add script hooks only with deterministic limits; place capability-bearing plugins in an OS-isolated worker, with approvals bound to immutable source hashes and capabilities denied by default. |
@@ -58,7 +60,7 @@ Status: `[x]` complete, `[~]` active, `[ ]` pending, `[!]` blocked, `[-]` not ap
 - [x] Reproduce the terminal startup race with a focused test before fixing it.
 - [x] Record Python, Rust, CI, GitForge, Aegis, and accessibility audit findings here.
 - [x] Capture a scoped Python line/branch coverage baseline and identify untested contracts without counting generated or temporary fixtures.
-- [x] Run the full Python suite on Python 3.12 and 3.13 (100 tests each), plus a full coverage run; Rust test/Clippy jobs remain queued behind the host lease.
+- [x] Run the full Python suite on Python 3.12 and 3.13 (100 tests each), plus a full coverage run. The Rust Harness later passed format, 22 library tests, 9 process tests, Clippy and release build.
 
 ### Phase 1 — Fix current defects and close local quality gaps
 
@@ -68,7 +70,7 @@ Status: `[x]` complete, `[~]` active, `[ ]` pending, `[!]` blocked, `[-]` not ap
 - [x] Run the complete Python suite repeatedly; both supported CI versions and the coverage run passed.
 - [x] Review current Rust modules and manifests for correctness, parser bounds, root precedence, capability requests, and error handling.
 - [x] Identify stale or ambiguous README, plugin-contract, and adapter claims; label implemented behavior separately from proposals.
-- [x] Run formatting and lint through the generic managed Harness profiles; dependency hygiene beyond the locked release build remains pending.
+- [x] Run formatting, tests, Clippy and release builds through backend-fixed Harness; `cargo-machete` reports no unused dependencies.
 
 ### Phase 2 — Make verification reproducible locally and in CI
 
@@ -96,6 +98,7 @@ Status: `[x]` complete, `[~]` active, `[ ]` pending, `[!]` blocked, `[-]` not ap
 - [x] Establish the first parity seam: launch argument validation and `pipe --check`, including exact output and exit status under isolated homes.
 - [x] Add bounded, read-only plugin manifest parsing and nearest-root discovery tests. Keep this separate from executing plugins.
 - [x] Capture a reproducible microbenchmark for the pipe health command. It is not a performance claim for agent turns.
+- [~] Port the OpenAI-compatible provider substrate on `feat/openai-compatible-provider`: locked `reqwest`, pooled blocking client, `/models`, SSE text/reasoning/usage/tool deltas, bounded responses and typed retryable errors. Six loopback contract tests pass; this is not integrated into CLI or agent turns.
 - [~] Port the config and path layer. Implemented so far: injected root ordering, trust filtering, personal-root mapping, nested JSON merge, `.env` precedence, and `$NAME` resolution. The roots/config/environment differential fixture passes against Python. Still required: environment joining with process precedence, launch-only config layering, isolated-chat settings, config writes/forget semantics, and error/mode parity. Use `a0lite/core/AGENTS.md`, `a0lite/core/paths.py`, and `a0lite/core/config.py` as the source contract.
 - [ ] Port boot and command dispatch: load the enabled feature set once, preserve command names/aliases/options and exit behavior, and match `/help` and unknown-command output. Keep command implementations out of the kernel.
 - [ ] Port one OpenAI-compatible chat-completions provider and a single agent turn behind transport-independent `ModelProvider`, `DecisionProvider`, and event interfaces. Preserve the existing prompt byte-for-byte for the first parity run.
@@ -146,7 +149,7 @@ Every slice closes only when its Python source contract is listed, the Python or
 5. Extend the 34-command registry inventory with one-shot exit/stdout/stderr contracts and enabled-plugin variants. Port the registry before command bodies; plugin-provided entries must come from only the trusted, enabled set.
 6. Implement `/help`, aliases, unknown-command behavior, and normalization first; differential-test shell and session spellings, then port commands by dependency order and add each to the matrix.
 7. Define the typed request/event contract before transport work; implement CLI first, then MCP stdio and local API over the same dispatcher. Keep remote listeners off until auth and session authorization tests pass.
-8. Add a stub OpenAI-compatible server to the Harness fixtures, then implement the provider/agent/terminal/chat slices. Verify Amortyx with configured credentials only after stub parity and health checks pass.
+8. Complete the provider client contract against the Python oracle, then consume it from the shared runtime and a first CLI model probe before building the agent-turn loop. Verify Amortyx with configured credentials only after loopback parity and health checks pass.
 9. Add bounded Rhai hooks for no-I/O extensions and conversion tooling; add isolated worker capabilities separately. Test hash approvals, capability denial, resource limits, crash recovery and plugin conversion reports.
 10. Add the GUI/API client and platform matrix after runtime parity. Produce per-platform release assets, compare isolated installs, and only then promote the parallel machine preview.
 
