@@ -2,7 +2,7 @@
 
 `COMMAND_PARITY.json` is the snapshot of the 35 Python command names registered by the retained reference when loaded from an isolated `HOME` and `A0LITE_HOME` with default bundled-plugin settings. The count includes commands contributed by bundled plugins; aliases are recorded on their owning command and do not increase the count.
 
-Each row records the reference description, options, source file and owner, current Rust mapping, migration disposition, and three open contract fields: side effects, error behavior, and differential validation. `partial` means a related Rust entry point exists but does not claim behavioral parity. `not_implemented` means there is no equivalent native command.
+Each row records the reference description, options, source file and owner, current Rust mapping, migration disposition, and three contract fields: side effects, error behavior, and differential validation. `partial` means a related Rust entry point exists but does not claim behavioral parity. `not_implemented` means there is no equivalent native command.
 
 Priority values are `P0` for agent/session/automation blockers, `P1` for settings and supporting operations, and `review` where the feature should be assessed for retirement or replacement before porting.
 
