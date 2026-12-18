@@ -794,6 +794,13 @@ fn native_config_commands_persist_atomically_and_redact_secrets()
             std::fs::metadata(&config)?.permissions().mode() & 0o777,
             0o600
         );
+        assert_eq!(
+            std::fs::metadata(config.parent().unwrap())?
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
     }
     let get = run(&["config", "get", "/providers/fixture/key"])?;
     assert!(get.status.success());
