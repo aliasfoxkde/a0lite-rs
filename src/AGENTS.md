@@ -12,7 +12,7 @@ Native Caffeine-cli runtime, developed alongside the retained Python A0 Lite beh
 - `config.rs` owns nested JSON merge, bounded `.env` syntax parsing and variable resolution.
 - `paths.rs` owns config-root resolution, project trust filtering and personal-root mapping.
 - `plugins.rs` owns read-only plugin discovery, bounded manifest parsing, capability validation, and unknown-field preservation.
-- `main.rs` owns the native binary entry point and currently migrated one-shot commands.
+- `main.rs` owns native one-shot commands and compatibility handoff to the installed `a0lite` executable.
 - `Cargo.toml` owns Rust dependencies and release profile.
 - `PLUGIN_CONTRACT.md` owns the Rust plugin package, trust, isolation, and Python conversion contract.
 - `STACK_ADAPTERS.md` owns the OpenCodifier, Amortyx, and frontend adapter boundaries.
@@ -28,7 +28,8 @@ Native Caffeine-cli runtime, developed alongside the retained Python A0 Lite beh
 - Plugin approval is bound to an immutable source revision and content hash; requested capabilities are separately granted by the user and default to denied.
 - Keep model prompts unchanged until task-quality and token measurements show a safe improvement.
 - Keep local Python reference state and Caffeine-cli state separate; the native default home must never alias `~/.a0lite`.
-- `CAFFEINE_HOME` overrides the native state home; otherwise it is `$HOME/.caffeine-cli`. `A0LITE_HOME` is reserved for the Python oracle and is ignored by the native binary.
+- Bare `caffeine` starts `a0lite --isolated`; currently unsupported commands are forwarded to `a0lite` unchanged. This temporary path requires the Python runtime and shares its provider configuration and chat store. Do not describe it as native Rust parity.
+- `CAFFEINE_HOME` overrides the native state home; otherwise it is `$HOME/.caffeine-cli`. The native binary ignores `A0LITE_HOME`; its compatibility subprocess inherits it as the Python runtime's state override.
 - Startup loads trusted config roots once and overlays `--config` into the process snapshot. `.env` values remain in the snapshot and are never printed.
 - AI/automation adapters use bounded machine-readable events and the shared runtime; do not add unbounded transcript dumps to default responses.
 - Gate platform claims on the actual capability matrix. Mobile/WASM clients do not claim local shell parity.

@@ -4,7 +4,7 @@ Caffeine-cli is a Rust agent runtime in development. The retained Python A0 Lite
 
 ## Current release
 
-The [official Linux x86_64 release](https://github.com/aliasfoxkde/caffeine-cli/releases) is an early prototype for evaluation. Download `caffeine-linux-x86_64`, `caffeine-amortyx`, and `SHA256SUMS` from the newest `v0.1.0.<commit-hash>` release. It supports `caffeine --version`, `caffeine help [--json]`, launch-option validation, and `caffeine pipe --check`. Agent turns, model requests, terminal tools, persistence, API/MCP, and plugin execution are not implemented yet. The release is official; feature parity is still in progress.
+The [official Linux x86_64 release](https://github.com/aliasfoxkde/caffeine-cli/releases) is an early prototype for evaluation. Download `caffeine-linux-x86_64`, `caffeine-amortyx`, and `SHA256SUMS` from the newest `v0.1.0.<commit-hash>` release. Native Rust paths include `caffeine --version`, `caffeine help [--json]`, launch validation, and `caffeine pipe --check`. Bare `caffeine` starts the installed `a0lite` compatibility runtime in an isolated chat; commands not yet ported to Rust are forwarded to that runtime. The compatibility path requires A0 Lite to be installed and still uses its configuration and chat store. It keeps the CLI usable during the port, but is not Rust feature parity.
 
 Verify the downloaded assets and install both commands on `PATH`:
 
@@ -16,7 +16,7 @@ caffeine --version
 caffeine pipe --check
 ```
 
-The binary uses a separate `$HOME/.caffeine-cli` state directory. It does not replace `a0lite` or `a0`. `caffeine-amortyx` selects an Amortyx config and isolated state home; it cannot send provider requests until that runtime is implemented.
+Native Rust state uses a separate `$HOME/.caffeine-cli` directory. The compatibility runtime uses A0 Lite's state and credentials; bare startup creates an isolated chat configuration. Neither launcher replaces `a0lite` or `a0`. `caffeine-amortyx` preselects Amortyx for the compatibility runtime; native Rust provider requests are not implemented yet.
 
 ## Build and verify
 

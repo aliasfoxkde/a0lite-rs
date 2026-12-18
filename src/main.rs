@@ -1,7 +1,32 @@
-use std::process::ExitCode;
+use std::ffi::OsString;
+use std::process::{Command, ExitCode};
+
+fn compatibility_runtime(args: &[OsString], isolated: bool) -> ExitCode {
+    eprintln!(
+        "Caffeine's native agent runtime is still being ported; starting the installed A0 Lite compatibility runtime."
+    );
+    let mut command = Command::new("a0lite");
+    if isolated {
+        command.arg("--isolated");
+    }
+    match command.args(args).status() {
+        Ok(status) => status
+            .code()
+            .map(|code| ExitCode::from(code.clamp(0, 255) as u8))
+            .unwrap_or(ExitCode::FAILURE),
+        Err(error) => {
+            eprintln!("Could not start the A0 Lite compatibility runtime (`a0lite`): {error}");
+            ExitCode::from(127)
+        }
+    }
+}
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let original_args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let args: Vec<String> = original_args
+        .iter()
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
     if args.len() == 1 && args[0] == "--version" {
         println!("caffeine {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
@@ -15,10 +40,7 @@ fn main() -> ExitCode {
         }
     };
     if launch.command.is_empty() {
-        eprintln!(
-            "caffeine is an in-progress native runtime; use the Python reference for agent work."
-        );
-        return ExitCode::from(2);
+        return compatibility_runtime(&original_args, true);
     }
 
     if launch
@@ -57,6 +79,10 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         }
+    }
+
+    if launch.command != ["pipe", "--check"] {
+        return compatibility_runtime(&original_args, false);
     }
 
     let cwd = match std::env::current_dir() {
@@ -103,6 +129,5 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    eprintln!("caffeine command support is in progress; use the Python reference for agent work.");
-    ExitCode::from(2)
+    compatibility_runtime(&original_args, false)
 }
