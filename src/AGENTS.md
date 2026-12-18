@@ -8,7 +8,7 @@ Native Caffeine-cli runtime, developed alongside the retained Python A0 Lite beh
 
 - `lib.rs` exposes Rust runtime modules. The Cargo package is `caffeine-cli`, library crate `caffeine_cli`, executable `caffeine`.
 - `cli.rs` owns launch argument parsing, session target selection and launch configuration.
-- `commands.rs` owns the current bounded command catalog and human/JSON help. Entries describe supported behavior only; a future trusted extension loader may add entries.
+- `commands.rs` owns the current bounded command catalog and human/JSON help, including native provider model discovery. Entries describe supported behavior only; a future trusted extension loader may add entries.
 - `config.rs` owns nested JSON merge, bounded `.env` syntax parsing and variable resolution.
 - `paths.rs` owns config-root resolution, project trust filtering and personal-root mapping.
 - `plugins.rs` owns read-only plugin discovery, bounded manifest parsing, capability validation, and unknown-field preservation.
@@ -32,6 +32,7 @@ Native Caffeine-cli runtime, developed alongside the retained Python A0 Lite beh
 - Bare `caffeine` starts `a0lite --isolated`; currently unsupported commands are forwarded to `a0lite` unchanged. When `CAFFEINE_COMPAT_PROVIDER=amortyx`, the handoff uses `a0lite-amortyx` so its existing launcher loads credentials. This temporary path requires the Python runtime and shares its provider configuration and chat store. Do not describe it as native Rust parity.
 - `CAFFEINE_HOME` overrides the native state home; otherwise it is `$HOME/.caffeine-cli`. The native binary ignores `A0LITE_HOME`; its compatibility subprocess inherits it as the Python runtime's state override.
 - Startup loads trusted config roots once and overlays `--config` into the process snapshot. `.env` values remain in the snapshot and are never printed.
+- The native `models` command overlays inherited process variables over merged `.env` values before resolving provider keys and headers; process environment precedence matches the Python reference. It lists only the configured chat-completions provider and forwards nonlocal session targets to the compatibility runtime.
 - The provider client is blocking and must run off an async executor. It reuses one pooled HTTP client, performs no automatic retries, caps error bodies at 500 bytes and model bodies/SSE lines at 8 MiB, and redacts configured secrets from provider error text.
 - AI/automation adapters use bounded machine-readable events and the shared runtime; do not add unbounded transcript dumps to default responses.
 - Gate platform claims on the actual capability matrix. Mobile/WASM clients do not claim local shell parity.

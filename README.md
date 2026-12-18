@@ -4,7 +4,7 @@ Caffeine-cli is a Rust agent runtime in development. The retained Python A0 Lite
 
 ## Current release
 
-The [official Linux x86_64 release](https://github.com/aliasfoxkde/caffeine-cli/releases) is an early prototype for evaluation. Download `caffeine-linux-x86_64`, `caffeine-amortyx`, and `SHA256SUMS` from the newest `v0.1.0.<commit-hash>` release. Native Rust paths include `caffeine --version`, `caffeine help [--json]`, launch validation, and `caffeine pipe --check`. Bare `caffeine` starts the installed `a0lite` compatibility runtime in an isolated chat; commands not yet ported to Rust are forwarded to that runtime. The compatibility path requires A0 Lite to be installed and still uses its configuration and chat store. It keeps the CLI usable during the port, but is not Rust feature parity.
+The [official Linux x86_64 release](https://github.com/aliasfoxkde/caffeine-cli/releases) is an early prototype for evaluation. Download `caffeine-linux-x86_64`, `caffeine-amortyx`, and `SHA256SUMS` from the newest `v0.1.0.<commit-hash>` release. Native Rust paths include `caffeine --version`, `caffeine help [--json]`, launch validation, `caffeine models [--json]` for configured OpenAI-compatible providers, and `caffeine pipe --check`. Bare `caffeine` starts the installed `a0lite` compatibility runtime in an isolated chat; commands not yet ported to Rust are forwarded to that runtime. The compatibility path requires A0 Lite to be installed and still uses its configuration and chat store. It keeps the CLI usable during the port, but is not Rust feature parity.
 
 Verify the downloaded assets and install both commands on `PATH`:
 
@@ -19,7 +19,7 @@ caffeine
 
 Bare `caffeine` opens an interactive session through the installed A0 Lite compatibility runtime.
 
-Native Rust state uses a separate `$HOME/.caffeine-cli` directory. The compatibility runtime uses A0 Lite's state and credentials; bare startup creates an isolated chat configuration. Neither launcher replaces `a0lite` or `a0`. `caffeine-amortyx` routes through the installed credential-aware `a0lite-amortyx` launcher until native Rust provider requests are implemented.
+Native Rust state uses a separate `$HOME/.caffeine-cli` directory. `caffeine models` reads `$CAFFEINE_HOME/config/.a0lite/config.json` and its `.env`; process environment values take precedence. The Amortyx wrapper keeps agent work on the credential-aware `a0lite-amortyx` compatibility path until native credential handoff is implemented. Neither launcher replaces `a0lite` or `a0`.
 
 ## Build and verify
 

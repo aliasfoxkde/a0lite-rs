@@ -151,10 +151,14 @@ impl Provider {
             .get("data")
             .and_then(Value::as_array)
             .ok_or_else(|| permanent(format!("{} returned invalid model data", self.name)))?;
-        let mut models: Vec<String> = data
-            .iter()
-            .filter_map(|model| model.get("id").and_then(Value::as_str).map(str::to_owned))
-            .collect();
+        let mut models = Vec::with_capacity(data.len());
+        for model in data {
+            let id = model
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| permanent(format!("{} returned invalid model data", self.name)))?;
+            models.push(id.to_owned());
+        }
         models.sort();
         Ok(models)
     }
@@ -328,20 +332,33 @@ pub struct ProviderReply {
 }
 
 pub fn selected(settings: &Value) -> Result<(Provider, String), ProviderError> {
-    let name = settings
-        .get("provider")
-        .and_then(Value::as_str)
-        .ok_or_else(|| permanent("No model is set. Run /model to choose one."))?;
+    if settings.get("provider").and_then(Value::as_str).is_none()
+        || settings
+            .get("model")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+    {
+        return Err(permanent("No model is set. Run /model to choose one."));
+    }
+    let provider = current(settings)?;
     let model = settings
         .get("model")
         .and_then(Value::as_str)
         .filter(|model| !model.is_empty())
         .ok_or_else(|| permanent("No model is set. Run /model to choose one."))?;
+    Ok((provider, model.to_owned()))
+}
+
+pub fn current(settings: &Value) -> Result<Provider, ProviderError> {
+    let name = settings
+        .get("provider")
+        .and_then(Value::as_str)
+        .ok_or_else(|| permanent("No provider is set. Choose one with: provider <name>"))?;
     let provider = settings
         .get("providers")
         .and_then(|providers| providers.get(name))
-        .ok_or_else(|| permanent("No model is set. Run /model to choose one."))?;
-    Ok((Provider::from_settings(name, provider)?, model.to_owned()))
+        .ok_or_else(|| permanent(format!("Unknown provider: {name}")))?;
+    Provider::from_settings(name, provider)
 }
 
 fn merge_tool_call(reply: &mut Value, piece: &Value) {
@@ -643,6 +660,15 @@ mod tests {
         assert!(error.message.contains("fixture answered 400: invalid"));
         assert!(!error.message.contains("test-token"));
         assert!(!error.message.contains("present"));
+    }
+
+    #[test]
+    fn malformed_model_entries_fail_instead_of_being_silently_dropped() {
+        let (url, worker) = fixture("200 OK", r#"{"data":[{"id":"a"},{}]}"#.into());
+        let error = provider(url).models(&environment()).unwrap_err();
+        worker.join().unwrap();
+        assert_eq!(error.kind, FailureKind::Permanent);
+        assert_eq!(error.message, "fixture returned invalid model data");
     }
 
     #[test]
