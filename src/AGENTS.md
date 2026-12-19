@@ -7,7 +7,7 @@ Native Caffeine-cli runtime, developed alongside the retained Python A0 Lite beh
 ## Ownership
 
 - `lib.rs` exposes Rust runtime modules. The Cargo package is `caffeine-cli`, library crate `caffeine_cli`, executable `caffeine`.
-- `cli.rs` owns launch argument parsing, session target selection and launch configuration.
+- `cli.rs` owns launch argument parsing, command alias normalization, session target selection and launch configuration.
 - `commands.rs` owns the current bounded command catalog and human/JSON help, including native provider model discovery. Entries describe supported behavior only; a future trusted extension loader may add entries.
 - `config.rs` owns nested JSON merge, bounded `.env` syntax parsing and variable resolution.
 - `atomic_file.rs` owns private same-directory atomic replacement for persistent native settings and chat files.

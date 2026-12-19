@@ -93,6 +93,20 @@ fn help_json_lists_only_supported_commands_and_states_limits()
     assert!(commands.iter().any(|command| command["name"] == "ask"));
     assert!(commands.iter().any(|command| command["name"] == "chat"));
     assert!(commands.iter().any(|command| command["name"] == "config"));
+    assert_eq!(
+        commands
+            .iter()
+            .find(|command| command["name"] == "help")
+            .unwrap()["aliases"],
+        serde_json::json!(["?"])
+    );
+    assert_eq!(
+        commands
+            .iter()
+            .find(|command| command["name"] == "chat")
+            .unwrap()["aliases"],
+        serde_json::json!(["new"])
+    );
     assert!(commands.iter().any(|command| command["name"] == "mcp"));
     assert!(
         document["launch_options"]
@@ -103,6 +117,21 @@ fn help_json_lists_only_supported_commands_and_states_limits()
                 && option["behavior"]
                     == "Rejected with an explicit error; session routing is not implemented.")
     );
+    Ok(())
+}
+
+#[test]
+fn question_mark_alias_uses_the_native_help_contract() -> Result<(), Box<dyn std::error::Error>> {
+    let help = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["help", "--json"])
+        .output()?;
+    let alias = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .args(["?", "--json"])
+        .output()?;
+
+    assert_eq!(alias.status.code(), help.status.code());
+    assert_eq!(alias.stdout, help.stdout);
+    assert_eq!(alias.stderr, help.stderr);
     Ok(())
 }
 
@@ -618,7 +647,7 @@ fn chat_jsonl_persists_turns_and_resume_sends_history() -> Result<(), Box<dyn st
         &home.0,
         &state_home,
         &["--isolated", &isolated_config_arg, "chat", "--jsonl"],
-        b"first question\n/exit\n",
+        b"first question\nexit\n",
     )?;
     assert!(
         first.status.success(),
@@ -637,7 +666,7 @@ fn chat_jsonl_persists_turns_and_resume_sends_history() -> Result<(), Box<dyn st
         &home.0,
         &state_home,
         &["chat", "--jsonl", &id],
-        b"second question\n/exit\n",
+        b"second question\nquit\n",
     )?;
     assert!(
         resumed.status.success(),
