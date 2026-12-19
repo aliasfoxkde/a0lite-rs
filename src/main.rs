@@ -49,33 +49,14 @@ fn missing_credential<'a>(
 }
 
 fn status(json: bool) -> ExitCode {
-    let value = serde_json::json!({
-        "runtime": "caffeine",
-        "version": env!("CARGO_PKG_VERSION"),
-        "runtime_status": "ready",
-        "commands": ["ask", "chat", "config", "help", "models", "pipe", "status"],
-        "capabilities": {
-            "one_shot_chat": true,
-            "interactive_chat": true,
-            "tool_execution": true,
-            "tool_execution_requires_explicit_cli_grant": true,
-            "chat_history": true,
-            "config_write": true,
-            "session_routing": false,
-            "api": false,
-            "mcp": false,
-            "acp": false,
-            "plugin_execution": false,
-            "process_handoff": false
-        }
-    });
+    let value = caffeine_cli::commands::status_value();
     if json {
         println!("{value}");
     } else {
         println!("Caffeine runtime: ready");
-        println!("Native commands: ask, chat, config, help, models, pipe, status");
+        println!("Native commands: ask, chat, config, help, mcp, models, pipe, status");
         println!(
-            "Shell tools require an explicit `--tools` grant. Session routing, API/MCP/ACP, and plugin execution are unavailable."
+            "Shell tools require an explicit `--tools` grant. Session routing, API/ACP, and plugin execution are unavailable."
         );
     }
     ExitCode::SUCCESS
@@ -898,6 +879,19 @@ fn main() -> ExitCode {
             );
         }
         return config_command(&launch.command).unwrap_or(ExitCode::FAILURE);
+    }
+
+    if launch.command.first().map(String::as_str) == Some("mcp") {
+        if launch.command.len() != 1 || launch.config.is_some() || launch.isolated {
+            return fail(
+                "invalid_arguments",
+                "usage: caffeine mcp",
+                false,
+                ErrorOutput::Human,
+                2,
+            );
+        }
+        return caffeine_cli::mcp::run();
     }
 
     let models_command = launch

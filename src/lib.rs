@@ -4,6 +4,7 @@ pub mod chat_store;
 pub mod cli;
 pub mod commands;
 pub mod config;
+pub mod mcp;
 pub mod paths;
 pub mod plugins;
 pub mod provider;

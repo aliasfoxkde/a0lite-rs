@@ -82,7 +82,7 @@ fn help_json_lists_only_supported_commands_and_states_limits()
     assert_eq!(document["name"], "caffeine");
     assert_eq!(document["status"], "ready");
     let commands = document["commands"].as_array().unwrap();
-    assert_eq!(commands.len(), 7);
+    assert_eq!(commands.len(), 8);
     assert!(
         commands
             .iter()
@@ -93,6 +93,7 @@ fn help_json_lists_only_supported_commands_and_states_limits()
     assert!(commands.iter().any(|command| command["name"] == "ask"));
     assert!(commands.iter().any(|command| command["name"] == "chat"));
     assert!(commands.iter().any(|command| command["name"] == "config"));
+    assert!(commands.iter().any(|command| command["name"] == "mcp"));
     assert!(
         document["launch_options"]
             .as_array()
@@ -744,12 +745,219 @@ fn status_json_reports_supported_and_unavailable_capabilities()
     assert_eq!(value["capabilities"]["interactive_chat"], true);
     assert_eq!(value["capabilities"]["chat_history"], true);
     assert_eq!(value["capabilities"]["config_write"], true);
+    assert_eq!(value["capabilities"]["mcp"], true);
     assert_eq!(value["capabilities"]["tool_execution"], true);
     assert_eq!(
         value["capabilities"]["tool_execution_requires_explicit_cli_grant"],
         true
     );
     assert_eq!(value["capabilities"]["process_handoff"], false);
+    Ok(())
+}
+
+#[test]
+fn mcp_stdio_initializes_lists_tools_and_invokes_status() -> Result<(), Box<dyn std::error::Error>>
+{
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-mcp-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+    )));
+    std::fs::create_dir_all(&home.0)?;
+    let state_home = home.0.join(".caffeine-cli");
+    let global = state_home.join("config/.a0lite");
+    std::fs::create_dir_all(&global)?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let endpoint = format!("http://{}/v1", listener.local_addr()?);
+    std::fs::write(
+        global.join("config.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "provider":"fixture", "model":"mcp-model", "providers":{"fixture":{"url":endpoint,"key":"$MODEL_API_KEY"}}
+        }))?,
+    )?;
+    let provider = std::thread::spawn(move || -> std::io::Result<serde_json::Value> {
+        let (mut stream, _) = listener.accept()?;
+        let mut request = Vec::new();
+        let mut buffer = [0_u8; 2048];
+        let body_start;
+        loop {
+            let count = stream.read(&mut buffer)?;
+            if count == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "request ended early",
+                ));
+            }
+            request.extend_from_slice(&buffer[..count]);
+            if let Some(index) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+                body_start = index + 4;
+                break;
+            }
+        }
+        let headers = String::from_utf8_lossy(&request[..body_start]).to_ascii_lowercase();
+        let length = headers
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("content-length:")?
+                    .trim()
+                    .parse::<usize>()
+                    .ok()
+            })
+            .unwrap_or(0);
+        while request.len() < body_start + length {
+            let count = stream.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            request.extend_from_slice(&buffer[..count]);
+        }
+        let request_body: serde_json::Value =
+            serde_json::from_slice(&request[body_start..body_start + length])
+                .map_err(std::io::Error::other)?;
+        let response_body = "data: {\"choices\":[{\"delta\":{\"content\":\"mcp answer\"}}]}\n\ndata: {\"choices\":[{\"delta\":{}}],\"usage\":{\"total_tokens\":2}}\n\ndata: [DONE]\n\n";
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            response_body.len(),
+            response_body
+        )?;
+        Ok(request_body)
+    });
+    let mut child = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .arg("mcp")
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", &state_home)
+        .env("MODEL_API_KEY", "fixture-secret")
+        .current_dir(&home.0)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    {
+        let stdin = child.stdin.as_mut().expect("child stdin is piped");
+        writeln!(
+            stdin,
+            "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{{\"protocolVersion\":\"2025-11-25\"}}}}"
+        )?;
+        writeln!(
+            stdin,
+            "{{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}}"
+        )?;
+        writeln!(
+            stdin,
+            "{{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}}"
+        )?;
+        writeln!(
+            stdin,
+            "{{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{{\"name\":\"caffeine_status\",\"arguments\":{{}}}}}}"
+        )?;
+        writeln!(
+            stdin,
+            "{{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{{\"name\":\"caffeine_ask\",\"arguments\":{{\"prompt\":\"say hello\"}}}}}}"
+        )?;
+    }
+    drop(child.stdin.take());
+    let output = child.wait_with_output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    let lines = String::from_utf8(output.stdout)?
+        .lines()
+        .map(serde_json::from_str::<serde_json::Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(lines.len(), 4);
+    assert_eq!(lines[0]["id"], 1);
+    assert_eq!(lines[0]["result"]["protocolVersion"], "2025-11-25");
+    assert_eq!(lines[0]["result"]["serverInfo"]["name"], "caffeine");
+    assert_eq!(lines[1]["id"], 2);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 3);
+    assert_eq!(lines[2]["id"], 3);
+    assert_eq!(
+        lines[2]["result"]["structuredContent"]["runtime"],
+        "caffeine"
+    );
+    assert_eq!(lines[3]["id"], 4);
+    assert_eq!(lines[3]["result"]["content"][0]["text"], "mcp answer");
+    assert_eq!(
+        lines[3]["result"]["structuredContent"]["provider"],
+        "fixture"
+    );
+    let request = provider
+        .join()
+        .map_err(|_| "MCP provider fixture panicked")??;
+    assert_eq!(request["model"], "mcp-model");
+    assert!(request.get("tools").is_none());
+    Ok(())
+}
+
+#[test]
+fn mcp_modern_protocol_discovers_and_serves_tools_without_a_handshake()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Write;
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-mcp-modern-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+    )));
+    std::fs::create_dir_all(&home.0)?;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .arg("mcp")
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
+        .current_dir(&home.0)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    {
+        let stdin = child.stdin.as_mut().expect("child stdin is piped");
+        let meta = serde_json::json!({
+            "io.modelcontextprotocol/protocolVersion":"2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities":{}
+        });
+        for (id, method) in [(1, "server/discover"), (2, "tools/list")] {
+            let request = serde_json::json!({
+                "jsonrpc":"2.0", "id":id, "method":method, "params":{"_meta":meta.clone()}
+            });
+            writeln!(stdin, "{request}")?;
+        }
+    }
+    drop(child.stdin.take());
+    let output = child.wait_with_output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    let responses = String::from_utf8(output.stdout)?
+        .lines()
+        .map(serde_json::from_str::<serde_json::Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(responses.len(), 2);
+    assert!(
+        responses[0]["result"]["supportedVersions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "2026-07-28")
+    );
+    assert_eq!(
+        responses[0]["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+        "caffeine"
+    );
+    assert_eq!(responses[1]["result"]["resultType"], "complete");
+    assert_eq!(responses[1]["result"]["tools"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        responses[1]["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+        "caffeine"
+    );
     Ok(())
 }
 
