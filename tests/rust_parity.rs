@@ -739,7 +739,7 @@ fn unsupported_commands_fail_with_a_stable_error_code() -> Result<(), Box<dyn st
     std::fs::create_dir_all(&home.0)?;
 
     let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
-        .args(["model", "fixture-model"])
+        .args(["nonexistent-command"])
         .env("HOME", &home.0)
         .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
         .current_dir(&home.0)
