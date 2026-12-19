@@ -1114,8 +1114,7 @@ fn config_env_uses_stdin_and_never_prints_secret_values() -> Result<(), Box<dyn 
 
     let reference_home = home.0.join("reference-home");
     // set_env writes to paths.personal(), the global personal config root.
-    let reference_env_file = reference_home
-        .join(".a0lite/config/.a0lite/.env");
+    let reference_env_file = reference_home.join(".a0lite/config/.a0lite/.env");
     std::fs::create_dir_all(reference_env_file.parent().unwrap())?;
     std::fs::write(&reference_env_file, initial)?;
     let reference = Command::new("python3")
@@ -1127,14 +1126,20 @@ fn config_env_uses_stdin_and_never_prints_secret_values() -> Result<(), Box<dyn 
         .current_dir(&home.0)
         .env("HOME", &reference_home)
         .env("A0LITE_HOME", reference_home.join(".a0lite"))
-        .env("PYTHONPATH", std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("a0lite"))
+        .env(
+            "PYTHONPATH",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("a0lite"),
+        )
         .output()?;
     assert!(
         reference.status.success(),
         "{}",
         String::from_utf8_lossy(&reference.stderr)
     );
-    assert_eq!(std::fs::read(&native_env_file)?, std::fs::read(&reference_env_file)?);
+    assert_eq!(
+        std::fs::read(&native_env_file)?,
+        std::fs::read(&reference_env_file)?
+    );
 
     let run = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_caffeine"))
