@@ -1,0 +1,385 @@
+use serde_json::{Value, json};
+use std::io::{self, BufRead, Write};
+
+const FRAME_LIMIT: usize = 1024 * 1024;
+const OUTPUT_LIMIT: usize = 2 * 1024 * 1024;
+
+pub fn run() -> std::process::ExitCode {
+    let stdin = io::stdin();
+    let mut input = stdin.lock();
+    let stdout = io::stdout();
+    let mut output = stdout.lock();
+    let mut initialize_seen = false;
+    let mut initialized = false;
+    loop {
+        let frame = match read_frame(&mut input) {
+            Ok(Some(frame)) => frame,
+            Ok(None) => return std::process::ExitCode::SUCCESS,
+            Err(FrameError::TooLarge) => {
+                if write_response(
+                    &mut output,
+                    error_response(Value::Null, -32600, "request exceeds the 1 MiB limit"),
+                )
+                .is_err()
+                {
+                    return std::process::ExitCode::FAILURE;
+                }
+                continue;
+            }
+            Err(FrameError::Io(error)) => {
+                eprintln!("MCP input error: {error}");
+                return std::process::ExitCode::FAILURE;
+            }
+        };
+        let request: Value = match serde_json::from_slice(&frame) {
+            Ok(request) => request,
+            Err(_) => {
+                if write_response(
+                    &mut output,
+                    error_response(Value::Null, -32700, "invalid JSON"),
+                )
+                .is_err()
+                {
+                    return std::process::ExitCode::FAILURE;
+                }
+                continue;
+            }
+        };
+        if let RequestResult::Response(response) =
+            handle_request(&request, &mut initialize_seen, &mut initialized)
+        {
+            if write_response(&mut output, response).is_err() {
+                return std::process::ExitCode::FAILURE;
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+enum FrameError {
+    TooLarge,
+    Io(io::Error),
+}
+
+fn read_frame<R: BufRead>(reader: &mut R) -> Result<Option<Vec<u8>>, FrameError> {
+    let mut frame = Vec::with_capacity(4096);
+    loop {
+        let available = reader.fill_buf().map_err(FrameError::Io)?;
+        if available.is_empty() {
+            return if frame.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(frame))
+            };
+        }
+        let newline = available.iter().position(|byte| *byte == b'\n');
+        let count = newline.map_or(available.len(), |index| index + 1);
+        if frame.len().saturating_add(count) > FRAME_LIMIT {
+            reader.consume(count);
+            if newline.is_none() {
+                loop {
+                    let available = reader.fill_buf().map_err(FrameError::Io)?;
+                    if available.is_empty() {
+                        break;
+                    }
+                    let newline = available.iter().position(|byte| *byte == b'\n');
+                    let count = newline.map_or(available.len(), |index| index + 1);
+                    reader.consume(count);
+                    if newline.is_some() {
+                        break;
+                    }
+                }
+            }
+            return Err(FrameError::TooLarge);
+        }
+        frame.extend_from_slice(&available[..count]);
+        reader.consume(count);
+        if newline.is_some() {
+            break;
+        }
+    }
+    if frame.last() == Some(&b'\n') {
+        frame.pop();
+    }
+    if frame.last() == Some(&b'\r') {
+        frame.pop();
+    }
+    Ok(Some(frame))
+}
+
+enum RequestResult {
+    Response(Value),
+    Notification,
+}
+
+fn handle_request(
+    request: &Value,
+    initialize_seen: &mut bool,
+    initialized: &mut bool,
+) -> RequestResult {
+    let Some(object) = request.as_object() else {
+        return RequestResult::Response(error_response(
+            Value::Null,
+            -32600,
+            "request must be an object",
+        ));
+    };
+    let id = object.get("id").cloned();
+    if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+        return RequestResult::Response(error_response(
+            id.unwrap_or(Value::Null),
+            -32600,
+            "jsonrpc must be 2.0",
+        ));
+    }
+    let Some(method) = object.get("method").and_then(Value::as_str) else {
+        return RequestResult::Response(error_response(
+            id.unwrap_or(Value::Null),
+            -32600,
+            "method must be a string",
+        ));
+    };
+    let Some(id) = id else {
+        if method == "notifications/initialized" && *initialize_seen {
+            *initialized = true;
+        }
+        return RequestResult::Notification;
+    };
+    if method == "initialize" {
+        if *initialize_seen {
+            return RequestResult::Response(error_response(
+                id,
+                -32600,
+                "initialize may only be called once",
+            ));
+        }
+        *initialize_seen = true;
+    } else if !*initialized && method != "ping" {
+        return RequestResult::Response(error_response(id, -32002, "server is not initialized"));
+    }
+    let params = object.get("params").cloned().unwrap_or_else(|| json!({}));
+    let result = match method {
+        "initialize" => {
+            let requested = params
+                .get("protocolVersion")
+                .and_then(Value::as_str)
+                .unwrap_or("2024-11-05");
+            let protocol_version = match requested {
+                "2024-11-05" | "2025-03-26" | "2025-06-18" => requested,
+                _ => "2024-11-05",
+            };
+            json!({"protocolVersion":protocol_version,"capabilities":{"tools":{}},"serverInfo":{"name":"caffeine","version":env!("CARGO_PKG_VERSION")}})
+        }
+        "ping" => json!({}),
+        "tools/list" => json!({"tools":tools()}),
+        "tools/call" => match call_tool(&params) {
+            Ok(result) => result,
+            Err(message) => return RequestResult::Response(error_response(id, -32602, &message)),
+        },
+        _ => return RequestResult::Response(error_response(id, -32601, "method not found")),
+    };
+    RequestResult::Response(json!({"jsonrpc":"2.0","id":id,"result":result}))
+}
+
+fn tools() -> Value {
+    json!([
+        {"name":"caffeine_status","description":"Report supported native capabilities without network access.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+        {"name":"caffeine_models","description":"List models from the configured OpenAI-compatible provider.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+        {"name":"caffeine_ask","description":"Ask the configured model. Local shell execution is disabled for MCP calls.","inputSchema":{"type":"object","properties":{"prompt":{"type":"string","minLength":1,"maxLength":1048576}},"required":["prompt"],"additionalProperties":false}}
+    ])
+}
+
+fn call_tool(params: &Value) -> Result<Value, String> {
+    let name = params
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or("tools/call requires a tool name")?;
+    let arguments = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    match name {
+        "caffeine_status" if empty_args(&arguments) => {
+            let result = crate::commands::status_value();
+            Ok(tool_result(result.to_string(), Some(result)))
+        }
+        "caffeine_models" if empty_args(&arguments) => Ok(match models() {
+            Ok(result) => result,
+            Err(message) => tool_error(message),
+        }),
+        "caffeine_ask" => {
+            let prompt = arguments
+                .get("prompt")
+                .and_then(Value::as_str)
+                .ok_or("caffeine_ask requires a string prompt")?;
+            if prompt.is_empty() || prompt.len() > FRAME_LIMIT {
+                return Err("prompt must contain 1 byte to 1 MiB".to_owned());
+            }
+            Ok(match ask(prompt) {
+                Ok(result) => result,
+                Err(message) if message.contains("restart this command with `--tools`") => tool_error(
+                    "provider requested local shell access; MCP calls do not authorize tool execution".to_owned(),
+                ),
+                Err(message) => tool_error(message),
+            })
+        }
+        "caffeine_status" | "caffeine_models" => Err(format!("{name} does not accept arguments")),
+        other => Err(format!("unknown tool: {other}")),
+    }
+}
+
+fn empty_args(arguments: &Value) -> bool {
+    arguments
+        .as_object()
+        .is_some_and(|arguments| arguments.is_empty())
+}
+
+fn models() -> Result<Value, String> {
+    let snapshot = load_snapshot()?;
+    let settings = Value::Object(snapshot.settings.clone());
+    let provider = crate::provider::current(&settings).map_err(|error| error.message)?;
+    require_credential(&provider, &snapshot)?;
+    let models = provider
+        .models(&snapshot.environment)
+        .map_err(|error| error.message)?;
+    let result = json!({"provider":provider.name,"models":models});
+    Ok(tool_result(result.to_string(), Some(result)))
+}
+
+fn ask(prompt: &str) -> Result<Value, String> {
+    let snapshot = load_snapshot()?;
+    let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
+    let system_prompt = crate::agent::system_prompt(&snapshot, &cwd)?;
+    let settings = Value::Object(snapshot.settings.clone());
+    let (provider, model) = crate::provider::selected(&settings).map_err(|error| error.message)?;
+    require_credential(&provider, &snapshot)?;
+    let mut messages = Vec::new();
+    let mut text = String::new();
+    let mut metadata = Value::Null;
+    let mut too_large = false;
+    crate::agent::run_turn(
+        crate::agent::TurnRequest {
+            provider: &provider,
+            model: &model,
+            snapshot: &snapshot,
+            system_prompt,
+            input: prompt,
+            messages: &mut messages,
+            allow_tools: false,
+        },
+        |event| match event {
+            crate::agent::TurnEvent::TextDelta(delta) => {
+                if text.len().saturating_add(delta.len()) > OUTPUT_LIMIT {
+                    too_large = true;
+                } else if !too_large {
+                    text.push_str(&delta);
+                }
+            }
+            crate::agent::TurnEvent::Completed {
+                provider,
+                model,
+                usage,
+            } => {
+                metadata = json!({"provider":provider,"model":model,"usage":usage});
+            }
+            crate::agent::TurnEvent::ToolStart { .. }
+            | crate::agent::TurnEvent::ToolResult { .. } => {}
+        },
+    )
+    .map_err(|error| error.message)?;
+    if too_large {
+        return Err("native answer exceeded the 2 MiB output limit".to_owned());
+    }
+    Ok(tool_result(text, Some(metadata)))
+}
+
+fn load_snapshot() -> Result<crate::config::Snapshot, String> {
+    let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
+    let paths = crate::paths::Paths::from_environment(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("a0lite"),
+    )?;
+    let roots = paths.roots(&cwd, &paths.trust_answers(), false)?;
+    let mut snapshot = crate::config::load(&roots)?;
+    snapshot.environment.extend(
+        std::env::vars_os()
+            .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?))),
+    );
+    Ok(snapshot)
+}
+
+fn require_credential(
+    provider: &crate::provider::Provider,
+    snapshot: &crate::config::Snapshot,
+) -> Result<(), String> {
+    if let Some(variable) = provider
+        .key
+        .strip_prefix('$')
+        .filter(|name| snapshot.environment.get(*name).is_none_or(String::is_empty))
+    {
+        return Err(format!(
+            "set the configured provider credential variable `{variable}`"
+        ));
+    }
+    Ok(())
+}
+
+fn tool_result(text: String, structured: Option<Value>) -> Value {
+    let mut result = json!({"content":[{"type":"text","text":text}],"isError":false});
+    if let Some(structured) = structured {
+        result["structuredContent"] = structured;
+    }
+    result
+}
+
+fn tool_error(message: String) -> Value {
+    json!({"content":[{"type":"text","text":message}],"isError":true})
+}
+
+fn error_response(id: Value, code: i32, message: &str) -> Value {
+    json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
+}
+
+fn write_response<W: Write>(writer: &mut W, response: Value) -> io::Result<()> {
+    serde_json::to_writer(&mut *writer, &response)?;
+    writer.write_all(b"\n")?;
+    writer.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn reads_multiple_bounded_jsonrpc_frames() {
+        let mut input =
+            Cursor::new(b"{\"jsonrpc\":\"2.0\",\"id\":1}\n{\"jsonrpc\":\"2.0\",\"id\":2}\n");
+        assert_eq!(
+            read_frame(&mut input).unwrap(),
+            Some(b"{\"jsonrpc\":\"2.0\",\"id\":1}".to_vec())
+        );
+        assert_eq!(
+            read_frame(&mut input).unwrap(),
+            Some(b"{\"jsonrpc\":\"2.0\",\"id\":2}".to_vec())
+        );
+        assert_eq!(read_frame(&mut input).unwrap(), None);
+    }
+
+    #[test]
+    fn rejects_oversized_frame_and_recovers_at_the_next_boundary() {
+        let mut bytes = vec![b'x'; FRAME_LIMIT + 8];
+        bytes.extend_from_slice(b"\n{\"jsonrpc\":\"2.0\",\"id\":3}\n");
+        let mut input = std::io::Cursor::new(bytes);
+        assert!(matches!(read_frame(&mut input), Err(FrameError::TooLarge)));
+        assert_eq!(
+            read_frame(&mut input).unwrap(),
+            Some(b"{\"jsonrpc\":\"2.0\",\"id\":3}".to_vec())
+        );
+    }
+
+    #[test]
+    fn advertises_only_non_shell_tools_and_rejects_unknown_tools() {
+        assert_eq!(tools().as_array().unwrap().len(), 3);
+        assert!(call_tool(&json!({"name":"terminal","arguments":{"command":"id"}})).is_err());
+    }
+}

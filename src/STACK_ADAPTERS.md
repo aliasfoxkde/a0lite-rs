@@ -1,6 +1,6 @@
 # Caffeine-cli Stack Adapter Design
 
-These are target adapter boundaries. The Rust crate should remain independent of Amortyx, OpenCodifier and `llm.asm`; use versioned local protocols so each project can evolve independently. The current provider client implements the OpenAI-compatible chat boundary; shared API/MCP/ACP runtime and stack-specific decision adapters remain in the delivery plan.
+These are target adapter boundaries. The Rust crate should remain independent of Amortyx, OpenCodifier and `llm.asm`; use versioned local protocols so each project can evolve independently. The current provider client implements the OpenAI-compatible chat boundary. MCP stdio currently exposes status, models, and prompt-only ask via the native command paths; the local API, ACP, shared typed request/event core, and stack-specific decision adapters remain in the delivery plan.
 
 Keep decision support and language generation as separate, optional interfaces when those runtime contracts are implemented.
 

@@ -11,7 +11,7 @@ This document describes verified runtime boundaries and remaining security work.
 - Native model discovery is read-only and limited to the configured OpenAI-compatible chat API. `ask` is stateless; `chat` persists bounded conversation messages under the separate native state home.
 - Project config and instruction files are included only when the project trust snapshot allows them. Plugin manifests are parsed as bounded data; Rust does not execute plugins.
 - The retained Python reference can execute terminal tools and Python extensions when invoked directly as `a0lite`; it is not launched by the Caffeine binary. Treat it as a fully capable local agent and only run it in workspaces and with credentials you trust.
-- Remote API, MCP and ACP servers are not shipped. Do not expose an unauthenticated service.
+- MCP is available only over stdio and exposes status, model listing, and ask without terminal access. No local API or ACP server is shipped; do not expose an unauthenticated service.
 - CI uses read-only contents permissions. Only the tagged release workflow writes draft release artifacts. Actions are pinned to commit hashes.
 - GitHub private vulnerability reporting, Dependabot security updates, secret scanning, push protection and the `Safeguards` ruleset are enabled. CodeQL CI uses v4 and its first successful scan is pending. The repository-level immutable-release setting is disabled while the next draft is prepared. Existing releases remain individually immutable, so their legacy wrapper asset cannot be removed without deleting the whole release and retiring its tag; release notes now warn users about that setup-specific asset. The release workflow stages a draft with every target and checksum; re-enable release immutability before publishing it. Re-check repository settings when changing workflows or rules.
 
@@ -31,7 +31,7 @@ Cargo dependencies are locked. Review dependency alerts and CodeQL findings befo
 
 ## Known limits
 
-- Chat create/resume/list/clear/export and persistent turns are implemented, but cancellation, native plugin execution, local API/MCP/ACP, and remote authentication are incomplete. Terminal tool access is explicitly enabled per invocation.
+- Chat create/resume/list/clear/export and persistent turns are implemented, but cancellation, native plugin execution, local API/ACP, MCP authorization beyond the local stdio process boundary, and remote authentication are incomplete. CLI terminal tool access is explicitly enabled per invocation and MCP cannot grant it.
 - Config operations support JSON settings only; they do not manage `.env` values or reproduce every Python configuration command. Secret redaction is key-name based and should not be treated as a substitute for keeping secrets out of config output.
 - The Linux binary dynamically links to glibc and libgcc. Other platforms have not been validated yet.
 - The published binary predates the current Rust behavior and is not signed with a separate project-controlled signing key.

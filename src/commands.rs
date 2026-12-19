@@ -1,3 +1,5 @@
+use serde_json::Value;
+
 struct CommandInfo {
     name: &'static str,
     arguments: &'static [&'static str],
@@ -45,6 +47,12 @@ const COMMANDS: &[CommandInfo] = &[
         name: "models",
         arguments: &["--json"],
         summary: "List models from the configured OpenAI-compatible provider.",
+        status: "implemented",
+    },
+    CommandInfo {
+        name: "mcp",
+        arguments: &[],
+        summary: "Serve the Caffeine tool interface over MCP stdio.",
         status: "implemented",
     },
     CommandInfo {
@@ -136,4 +144,26 @@ pub fn render(json: bool) -> Result<String, serde_json::Error> {
         lines.push(format!("  {}  {}", option.name, option.behavior));
     }
     Ok(lines.join("\n"))
+}
+pub fn status_value() -> Value {
+    serde_json::json!({
+        "runtime": "caffeine",
+        "version": env!("CARGO_PKG_VERSION"),
+        "runtime_status": "ready",
+        "commands": ["ask", "chat", "config", "help", "mcp", "models", "pipe", "status"],
+        "capabilities": {
+            "one_shot_chat": true,
+            "interactive_chat": true,
+            "tool_execution": true,
+            "tool_execution_requires_explicit_cli_grant": true,
+            "chat_history": true,
+            "config_write": true,
+            "session_routing": false,
+            "api": false,
+            "mcp": true,
+            "acp": false,
+            "plugin_execution": false,
+            "process_handoff": false
+        }
+    })
 }

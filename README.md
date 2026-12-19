@@ -4,7 +4,7 @@ Caffeine-cli is a Rust agent runtime. The retained Python A0 Lite source is its 
 
 ## Current release
 
-The [official release page](https://github.com/aliasfoxkde/caffeine-cli/releases) contains earlier Linux binaries that predate current source. The native CLI supports `caffeine chat [--tools] [--jsonl] [<id>]`, one-shot `caffeine ask [--tools] [--jsonl] <text>`, `config`, `models`, `status`, `help`, and `pipe --check`. Bare `caffeine` starts a new interactive chat. Chat history is stored under `$CAFFEINE_HOME/chats` (default `~/.caffeine-cli/chats`) and can be resumed with `caffeine chat <id>`. Local shell access requires the explicit `--tools` option for that invocation; commands use the current user's permissions and are bounded by input, output, and time limits. API/MCP/ACP and plugin execution are not implemented. Unsupported commands return a stable error and are never handed to Python.
+The [official release page](https://github.com/aliasfoxkde/caffeine-cli/releases) contains earlier Linux binaries that predate current source. The native CLI supports `caffeine chat [--tools] [--jsonl] [<id>]`, one-shot `caffeine ask [--tools] [--jsonl] <text>`, `config`, `models`, `status`, `help`, `mcp`, and `pipe --check`. Bare `caffeine` starts a new interactive chat. Chat history is stored under `$CAFFEINE_HOME/chats` (default `~/.caffeine-cli/chats`) and can be resumed with `caffeine chat <id>`. Local shell access requires the explicit `--tools` option for that invocation; MCP ask calls do not grant it. API, ACP, and plugin execution are not implemented. Unsupported commands return a stable error and are never handed to Python.
 
 Verify the downloaded binary and install it on `PATH`:
 
@@ -32,6 +32,8 @@ caffeine config forget /providers/local/key
 ```
 
 Configuration writes are capped at 1 MiB. JSON Pointer escapes use `~1` for `/` and `~0` for `~`; array paths use numeric indexes and `-` to append.
+
+Run `caffeine mcp` to serve the MCP stdio transport. It advertises `caffeine_status`, `caffeine_models`, and `caffeine_ask`. MCP ask calls do not enable local shell execution; shell tools remain available only through an explicit CLI `--tools` grant. Configure this command as a stdio server in the MCP client.
 
 Native Rust state uses a separate `$HOME/.caffeine-cli` directory. `caffeine models` reads `$CAFFEINE_HOME/config/.a0lite/config.json` and its `.env`; process environment values take precedence. The local `caffeine-amortyx` wrapper selects the Amortyx provider/model and a separate state home. It does not load credentials; configure the provider key through the normal native environment or config path. Neither launcher replaces `a0lite` or `a0`.
 
