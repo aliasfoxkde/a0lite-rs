@@ -4,7 +4,7 @@ Caffeine-cli is a Rust agent runtime. The retained Python A0 Lite source is its 
 
 ## Current release
 
-The [official release page](https://github.com/aliasfoxkde/caffeine-cli/releases) contains earlier Linux binaries that predate current source. The native CLI supports `caffeine chat [--tools] [--jsonl] [<id>]`, one-shot `caffeine ask [--tools] [--jsonl] <text>`, `config`, `models`, `status`, `help`, `mcp`, and `pipe --check`. Bare `caffeine` starts a new interactive chat. Chat history is stored under `$CAFFEINE_HOME/chats` (default `~/.caffeine-cli/chats`) and can be resumed with `caffeine chat <id>`. Local shell access requires the explicit `--tools` option for that invocation; MCP ask calls do not grant it. API, ACP, and plugin execution are not implemented. Unsupported commands return a stable error and are never handed to Python.
+The [official release page](https://github.com/aliasfoxkde/caffeine-cli/releases) contains earlier Linux binaries that predate current source. The native CLI supports `caffeine chat [--tools] [--jsonl] [<id>]`, one-shot `caffeine ask [--tools] [--jsonl] <text>`, `config`, `provider`, `model`, `models`, `status`, `help`, `mcp`, and `pipe --check`. Bare `caffeine` starts a new interactive chat. Chat history is stored under `$CAFFEINE_HOME/chats` (default `~/.caffeine-cli/chats`) and can be resumed with `caffeine chat <id>`. Local shell access requires the explicit `--tools` option for that invocation; MCP ask calls do not grant it. API, ACP, and plugin execution are not implemented. Unsupported commands return a stable error and are never handed to Python.
 
 Verify the downloaded binary and install it on `PATH`:
 
@@ -16,7 +16,7 @@ caffeine pipe --check
 caffeine status --json
 ```
 
-Configure a provider in `$CAFFEINE_HOME/config/.a0lite/config.json` and its `.env`, or pass process-local JSON with `--config='<object>'`. Run `caffeine chat` for an interactive session or `caffeine chat --jsonl` for machine-readable events. The session ID is printed to stderr in human mode and included in the initial JSONL event. Resume it with `caffeine chat <id>` or `caffeine chat resume <id>`. Use `caffeine chat list`, `caffeine chat export <id>`, and `caffeine chat clear <id>` to manage stored history. Use `/exit` or `/quit` to leave. `caffeine ask "..."` sends a stateless turn.
+Configure a provider in `$CAFFEINE_HOME/config/.a0lite/config.json` and its `.env`, or pass process-local JSON with `--config='<object>'`. `caffeine provider [name]` shows or selects a configured provider; changing providers clears the prior model. `caffeine model [id]` shows or selects a model ID. `caffeine models` lists IDs offered by the selected provider. Run `caffeine chat` for an interactive session or `caffeine chat --jsonl` for machine-readable events. The session ID is printed to stderr in human mode and included in the initial JSONL event. Resume it with `caffeine chat <id>` or `caffeine chat resume <id>`. Use `caffeine chat list`, `caffeine chat export <id>`, and `caffeine chat clear <id>` to manage stored history. Type `exit` or `quit` to leave. `caffeine ask "..."` sends a stateless turn.
 
 To keep launch overrides with a chat across restarts, start it with `caffeine --isolated --config='{"model":"provider/model"}' chat`. The saved override file is private to that chat; later process-local `--config` values take precedence for that invocation. Without `--isolated`, `--config` applies only to the current process.
 

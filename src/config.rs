@@ -99,6 +99,14 @@ pub fn set_value(root: &Path, pointer: &str, value: Value) -> Result<(), String>
     write_config_file(&root.join("config.json"), &settings)
 }
 
+pub fn set_values(root: &Path, values: &Map<String, Value>) -> Result<(), String> {
+    let _lock = lock_config_root(root)?;
+    let path = root.join("config.json");
+    let mut settings = read_config_file(&path)?;
+    merge(&mut settings, values);
+    write_config_file(&path, &settings)
+}
+
 pub fn forget_value(root: &Path, pointer: &str) -> Result<bool, String> {
     let segments = pointer_segments(pointer)?;
     let _lock = lock_config_root(root)?;
@@ -462,6 +470,27 @@ mod tests {
         assert_eq!(settings["model"], "test/model");
         assert!(settings["plugins"]["a/b"].get("enabled").is_none());
         assert!(!forget_value(&root, "/missing").unwrap());
+    }
+
+    #[test]
+    fn related_settings_update_as_one_merged_config_write() {
+        let temp = TempDir::new();
+        let root = temp.0.join("personal");
+        set_value(&root, "/provider", json!("old")).unwrap();
+        set_value(&root, "/providers/old/key", json!("$OLD_KEY")).unwrap();
+        let updates = json!({
+            "provider":"new",
+            "model":"",
+            "providers":{"new":{"key":"$NEW_KEY"}}
+        });
+
+        set_values(&root, updates.as_object().unwrap()).unwrap();
+
+        let saved = read_config_file(&root.join("config.json")).unwrap();
+        assert_eq!(saved["provider"], "new");
+        assert_eq!(saved["model"], "");
+        assert_eq!(saved["providers"]["old"]["key"], "$OLD_KEY");
+        assert_eq!(saved["providers"]["new"]["key"], "$NEW_KEY");
     }
 
     #[test]

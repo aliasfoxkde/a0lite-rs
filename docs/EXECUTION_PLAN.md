@@ -71,7 +71,7 @@ Chats survive restart, remain isolated, recover predictably from interruption/co
 - [~] Snapshot all 35 default Python command names, aliases, options, owners, and current Rust mappings in [COMMAND_PARITY.json](COMMAND_PARITY.json). Source-based side-effect/error notes are recorded for all 17 P0 commands; exact differential fixtures remain open for every command.
 - [~] Port the registry and dispatcher before command implementations so unsupported and available commands are accurately discoverable. The Rust help alias `?` and `new` → `chat new` normalize before dispatch; the complete registry, aliases and argument contracts remain open.
 - [x] Port core JSON config inspection and personal-layer `set`/`forget` with JSON Pointer, redaction, file locking, bounded atomic writes, and isolated process tests.
-- [ ] Port remaining core operational commands: model/provider selection, skills, files/context, terminal management, and diagnostics.
+- [~] Port remaining core operational commands: direct provider/model selection is implemented with configured-provider validation and atomic related-setting writes; skills, files/context, terminal management, and diagnostics remain.
 - [ ] Port remaining built-ins only when they serve agent operation or automation; document any intentionally dropped command with its replacement and safety rationale.
 - [ ] Keep stdout/stderr/exit-code contracts stable for scripts; add `--json` or JSONL responses for structured operations.
 - [ ] Gate each command on Python/Rust process comparisons over isolated state, including side effects and failure cases.
