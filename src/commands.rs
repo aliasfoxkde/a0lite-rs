@@ -2,6 +2,7 @@ use serde_json::Value;
 
 struct CommandInfo {
     name: &'static str,
+    aliases: &'static [&'static str],
     arguments: &'static [&'static str],
     summary: &'static str,
     status: &'static str,
@@ -10,18 +11,21 @@ struct CommandInfo {
 const COMMANDS: &[CommandInfo] = &[
     CommandInfo {
         name: "help",
+        aliases: &["?"],
         arguments: &["--json"],
         summary: "Show the supported command surface.",
         status: "implemented",
     },
     CommandInfo {
         name: "ask",
+        aliases: &[],
         arguments: &["--tools", "--jsonl", "<text...>"],
         summary: "Send a prompt through the configured model; local shell access requires --tools.",
         status: "implemented",
     },
     CommandInfo {
         name: "chat",
+        aliases: &["new"],
         arguments: &[
             "new [--tools] [--jsonl]",
             "list [--json]",
@@ -34,6 +38,7 @@ const COMMANDS: &[CommandInfo] = &[
     },
     CommandInfo {
         name: "config",
+        aliases: &[],
         arguments: &[
             "show",
             "get <json-pointer>",
@@ -45,24 +50,28 @@ const COMMANDS: &[CommandInfo] = &[
     },
     CommandInfo {
         name: "models",
+        aliases: &[],
         arguments: &["--json"],
         summary: "List models from the configured OpenAI-compatible provider.",
         status: "implemented",
     },
     CommandInfo {
         name: "mcp",
+        aliases: &[],
         arguments: &[],
         summary: "Serve the Caffeine tool interface over MCP stdio.",
         status: "implemented",
     },
     CommandInfo {
         name: "pipe",
+        aliases: &[],
         arguments: &["--check"],
         summary: "Report the pipe protocol version without starting a session.",
         status: "implemented",
     },
     CommandInfo {
         name: "status",
+        aliases: &[],
         arguments: &["--json"],
         summary: "Report implemented and unavailable native capabilities.",
         status: "implemented",
@@ -100,6 +109,7 @@ pub fn render(json: bool) -> Result<String, serde_json::Error> {
             .map(|command| {
                 serde_json::json!({
                     "name": command.name,
+                    "aliases": command.aliases,
                     "arguments": command.arguments,
                     "summary": command.summary,
                     "status": command.status,
@@ -134,8 +144,13 @@ pub fn render(json: bool) -> Result<String, serde_json::Error> {
         } else {
             format!(" {}", command.arguments.join(" "))
         };
+        let aliases = if command.aliases.is_empty() {
+            String::new()
+        } else {
+            format!(" (aliases: {})", command.aliases.join(", "))
+        };
         lines.push(format!(
-            "  {}{arguments}  {}",
+            "  {}{arguments}{aliases}  {}",
             command.name, command.summary
         ));
     }

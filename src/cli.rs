@@ -12,6 +12,18 @@ pub fn targets_local_session(explicit: Option<&str>, inherited: Option<&str>) ->
     explicit.or(inherited).unwrap_or_default().is_empty()
 }
 
+pub fn normalize_aliases(launch: &mut Launch) {
+    match launch.command.first().map(String::as_str) {
+        Some("?") => launch.command[0] = "help".to_owned(),
+        Some("new") => {
+            launch
+                .command
+                .splice(0..1, ["chat".to_owned(), "new".to_owned()]);
+        }
+        _ => {}
+    };
+}
+
 pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Launch, String> {
     let mut launch = Launch::default();
     let mut command_started = false;
@@ -115,5 +127,16 @@ mod tests {
         assert!(targets_local_session(Some(""), Some("running-session")));
         assert!(!targets_local_session(None, Some("running-session")));
         assert!(targets_local_session(None, None));
+    }
+
+    #[test]
+    fn command_aliases_normalize_before_dispatch() {
+        let mut launch = parse_args(args(&["?", "--json"])).unwrap();
+        normalize_aliases(&mut launch);
+        assert_eq!(launch.command, ["help", "--json"]);
+
+        let mut launch = parse_args(args(&["new", "--jsonl"])).unwrap();
+        normalize_aliases(&mut launch);
+        assert_eq!(launch.command, ["chat", "new", "--jsonl"]);
     }
 }

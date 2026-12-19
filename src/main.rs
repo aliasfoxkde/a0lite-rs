@@ -430,7 +430,7 @@ fn chat(
             Err(error) => return fail("input_error", &error.to_string(), false, error_output, 1),
         };
         let text = line.trim();
-        if text == "/exit" || text == "/quit" {
+        if matches!(text, "/exit" | "/quit" | "exit" | "quit") {
             break;
         }
         if text.is_empty() {
@@ -794,13 +794,14 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let launch = match caffeine_cli::cli::parse_args(args) {
+    let mut launch = match caffeine_cli::cli::parse_args(args) {
         Ok(launch) => launch,
         Err(error) => {
             eprintln!("Error: {error}");
             return ExitCode::FAILURE;
         }
     };
+    caffeine_cli::cli::normalize_aliases(&mut launch);
     if launch
         .session
         .as_deref()
