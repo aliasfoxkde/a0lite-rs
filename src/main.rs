@@ -54,7 +54,9 @@ fn status(json: bool) -> ExitCode {
         println!("{value}");
     } else {
         println!("Caffeine runtime: ready");
-        println!("Native commands: ask, chat, config, help, mcp, models, pipe, status");
+        println!(
+            "Native commands: ask, chat, config, help, mcp, model, models, provider, pipe, status"
+        );
         println!(
             "Shell tools require an explicit `--tools` grant. Session routing, API/ACP, and plugin execution are unavailable."
         );
@@ -189,6 +191,79 @@ fn config_write_root() -> Result<std::path::PathBuf, String> {
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("a0lite"),
     )?;
     caffeine_cli::config::personal_write_root(&paths, &cwd, &paths.trust_answers())
+}
+
+fn selection_command(args: &[String]) -> Option<ExitCode> {
+    let snapshot = match load_base_snapshot() {
+        Ok(snapshot) => snapshot,
+        Err(error) => return Some(fail("config_error", &error, false, ErrorOutput::Human, 1)),
+    };
+    let prepared = match caffeine_cli::selection::prepare(&snapshot.settings, args) {
+        Ok(Some(prepared)) => prepared,
+        Ok(None) => return None,
+        Err(caffeine_cli::selection::SelectionError::InvalidArguments(message)) => {
+            return Some(fail(
+                "invalid_arguments",
+                message,
+                false,
+                ErrorOutput::Human,
+                2,
+            ));
+        }
+        Err(caffeine_cli::selection::SelectionError::EmptySelection) => {
+            return Some(fail(
+                "invalid_arguments",
+                "selection must not be empty",
+                false,
+                ErrorOutput::Human,
+                2,
+            ));
+        }
+        Err(caffeine_cli::selection::SelectionError::ProviderNotSelected) => {
+            return Some(fail(
+                "provider_not_selected",
+                "No provider is set. Choose one with: provider <name>",
+                false,
+                ErrorOutput::Human,
+                1,
+            ));
+        }
+        Err(caffeine_cli::selection::SelectionError::UnknownProvider(name)) => {
+            return Some(fail(
+                "unknown_provider",
+                &format!("Unknown provider: {name}"),
+                false,
+                ErrorOutput::Human,
+                1,
+            ));
+        }
+        Err(caffeine_cli::selection::SelectionError::ProviderConfiguration(error)) => {
+            return Some(fail(
+                "provider_config_error",
+                &error,
+                false,
+                ErrorOutput::Human,
+                1,
+            ));
+        }
+    };
+    if let Some(updates) = prepared.updates {
+        let root = match config_write_root() {
+            Ok(root) => root,
+            Err(error) => return Some(fail("config_error", &error, false, ErrorOutput::Human, 1)),
+        };
+        if let Err(error) = caffeine_cli::config::set_values(&root, &updates) {
+            return Some(fail(
+                "config_write_error",
+                &error,
+                false,
+                ErrorOutput::Human,
+                1,
+            ));
+        }
+    }
+    println!("{}", prepared.output);
+    Some(ExitCode::SUCCESS)
 }
 
 fn read_chat_line<R: BufRead>(reader: &mut R, limit: usize) -> io::Result<Option<String>> {
@@ -880,6 +955,23 @@ fn main() -> ExitCode {
             );
         }
         return config_command(&launch.command).unwrap_or(ExitCode::FAILURE);
+    }
+
+    if launch
+        .command
+        .first()
+        .is_some_and(|command| matches!(command.as_str(), "model" | "provider"))
+    {
+        if launch.isolated || launch.config.is_some() {
+            return fail(
+                "unsupported_launch_option",
+                "model/provider selection writes the trusted personal config and does not accept launch overrides",
+                false,
+                ErrorOutput::Human,
+                2,
+            );
+        }
+        return selection_command(&launch.command).unwrap_or(ExitCode::FAILURE);
     }
 
     if launch.command.first().map(String::as_str) == Some("mcp") {

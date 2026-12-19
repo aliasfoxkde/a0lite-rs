@@ -8,4 +8,5 @@ pub mod mcp;
 pub mod paths;
 pub mod plugins;
 pub mod provider;
+pub mod selection;
 pub mod terminal;

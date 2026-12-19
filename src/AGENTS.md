@@ -8,12 +8,13 @@ Native Caffeine-cli runtime, developed alongside the retained Python A0 Lite beh
 
 - `lib.rs` exposes Rust runtime modules. The Cargo package is `caffeine-cli`, library crate `caffeine_cli`, executable `caffeine`.
 - `cli.rs` owns launch argument parsing, command alias normalization, session target selection and launch configuration.
-- `commands.rs` owns the current bounded command catalog and human/JSON help, including native provider model discovery. Entries describe supported behavior only; a future trusted extension loader may add entries.
-- `config.rs` owns nested JSON merge, bounded `.env` syntax parsing and variable resolution.
+- `commands.rs` owns the current bounded command catalog and human/JSON help, including native provider/model selection and provider model discovery. Entries describe supported behavior only; a future trusted extension loader may add entries.
+- `config.rs` owns nested JSON merge, bounded `.env` syntax parsing and variable resolution, plus atomic multi-setting writes.
 - `atomic_file.rs` owns private same-directory atomic replacement for persistent native settings and chat files.
 - `paths.rs` owns config-root resolution, project trust filtering and personal-root mapping.
 - `plugins.rs` owns read-only plugin discovery, bounded manifest parsing, capability validation, and unknown-field preservation.
 - `provider.rs` owns the OpenAI-compatible HTTP client contract: config decoding, resolved headers, model listing, streamed chat-completion events, and typed retryability.
+- `selection.rs` owns native configured-provider validation and typed model/provider selection updates; `main.rs` persists prepared updates through the trusted config writer.
 - `agent.rs` owns trusted prompt assembly, bounded provider/tool turn orchestration, tool-call decoding, and structured turn events.
 - `chat_store.rs` owns private bounded chat history/settings, atomic persistence, validated listing, explicit-ID deletion, and per-chat OS locks under the native state home.
 - `terminal.rs` owns the opt-in local shell process boundary, fixed cwd, process-group timeout, and bounded stdout/stderr capture.

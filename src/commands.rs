@@ -56,6 +56,20 @@ const COMMANDS: &[CommandInfo] = &[
         status: "implemented",
     },
     CommandInfo {
+        name: "model",
+        aliases: &[],
+        arguments: &["[id]"],
+        summary: "Show or select a model ID for the configured provider.",
+        status: "implemented",
+    },
+    CommandInfo {
+        name: "provider",
+        aliases: &[],
+        arguments: &["[name]"],
+        summary: "Show or select a configured provider; changing providers clears the model.",
+        status: "implemented",
+    },
+    CommandInfo {
         name: "mcp",
         aliases: &[],
         arguments: &[],
@@ -165,7 +179,7 @@ pub fn status_value() -> Value {
         "runtime": "caffeine",
         "version": env!("CARGO_PKG_VERSION"),
         "runtime_status": "ready",
-        "commands": ["ask", "chat", "config", "help", "mcp", "models", "pipe", "status"],
+        "commands": ["ask", "chat", "config", "help", "mcp", "model", "models", "provider", "pipe", "status"],
         "capabilities": {
             "one_shot_chat": true,
             "interactive_chat": true,

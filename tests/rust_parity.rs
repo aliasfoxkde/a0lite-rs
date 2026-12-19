@@ -82,7 +82,7 @@ fn help_json_lists_only_supported_commands_and_states_limits()
     assert_eq!(document["name"], "caffeine");
     assert_eq!(document["status"], "ready");
     let commands = document["commands"].as_array().unwrap();
-    assert_eq!(commands.len(), 8);
+    assert_eq!(commands.len(), 10);
     assert!(
         commands
             .iter()
@@ -93,6 +93,8 @@ fn help_json_lists_only_supported_commands_and_states_limits()
     assert!(commands.iter().any(|command| command["name"] == "ask"));
     assert!(commands.iter().any(|command| command["name"] == "chat"));
     assert!(commands.iter().any(|command| command["name"] == "config"));
+    assert!(commands.iter().any(|command| command["name"] == "provider"));
+    assert!(commands.iter().any(|command| command["name"] == "model"));
     assert_eq!(
         commands
             .iter()
@@ -737,7 +739,7 @@ fn unsupported_commands_fail_with_a_stable_error_code() -> Result<(), Box<dyn st
     std::fs::create_dir_all(&home.0)?;
 
     let output = Command::new(env!("CARGO_BIN_EXE_caffeine"))
-        .args(["model", "fixture-model"])
+        .args(["nonexistent-command"])
         .env("HOME", &home.0)
         .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
         .current_dir(&home.0)
@@ -781,6 +783,18 @@ fn status_json_reports_supported_and_unavailable_capabilities()
         true
     );
     assert_eq!(value["capabilities"]["process_handoff"], false);
+    assert!(
+        value["commands"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("provider"))
+    );
+    assert!(
+        value["commands"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("model"))
+    );
     Ok(())
 }
 
@@ -1056,6 +1070,63 @@ fn native_config_commands_persist_atomically_and_redact_secrets()
     );
     let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(&config)?)?;
     assert!(stored["providers"]["fixture"].get("key").is_none());
+    Ok(())
+}
+
+#[test]
+fn provider_and_model_selection_validate_and_persist_as_one_config_update()
+-> Result<(), Box<dyn std::error::Error>> {
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-provider-selection-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+    )));
+    std::fs::create_dir_all(&home.0)?;
+    let state = home.0.join("native-state");
+    let config = state.join("config/.a0lite/config.json");
+    std::fs::create_dir_all(config.parent().unwrap())?;
+    std::fs::write(
+        &config,
+        serde_json::to_vec(&serde_json::json!({
+            "provider":"fixture",
+            "model":"old-model",
+            "providers":{
+                "fixture":{"url":"http://127.0.0.1:1/v1","key":"$FIXTURE_KEY"},
+                "next":{"url":"http://127.0.0.1:2/v1"}
+            }
+        }))?,
+    )?;
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_caffeine"))
+            .args(args)
+            .current_dir(&home.0)
+            .env("HOME", &home.0)
+            .env("CAFFEINE_HOME", &state)
+            .env_remove("A0LITE_HOME")
+            .output()
+    };
+
+    let provider = run(&["provider", "next"])?;
+    assert!(
+        provider.status.success(),
+        "{}",
+        String::from_utf8_lossy(&provider.stderr)
+    );
+    assert_eq!(String::from_utf8(provider.stdout)?, "next\n");
+    let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(&config)?)?;
+    assert_eq!(stored["provider"], "next");
+    assert_eq!(stored["model"], "");
+    assert_eq!(stored["providers"]["next"]["key"], "$NEXT_API_KEY");
+    assert_eq!(stored["providers"]["fixture"]["key"], "$FIXTURE_KEY");
+
+    let model = run(&["model", "arbitrary-model-id"])?;
+    assert!(model.status.success());
+    assert_eq!(String::from_utf8(model.stdout)?, "arbitrary-model-id\n");
+    let current = run(&["model"])?;
+    assert_eq!(String::from_utf8(current.stdout)?, "arbitrary-model-id\n");
+    let unknown = run(&["provider", "missing"])?;
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&unknown.stderr).contains("Error[unknown_provider]"));
     Ok(())
 }
 
