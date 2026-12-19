@@ -10,7 +10,7 @@ One Rust runtime serves the native CLI, local API, MCP, ACP, and later GUI clien
 
 - Native commands: `--version`, `help`, `status`, `models`, `config show|get|set|forget`, stateless `ask`, persistent `chat`, and `pipe --check`.
 - `chat` and bare `caffeine` start an interactive session; `caffeine chat <id>` resumes it. Messages are stored as bounded JSONL with atomic replacement and restrictive Unix permissions. Shell access requires the per-invocation `--tools` grant.
-- MCP stdio now supports initialization, tool discovery, and bounded status/model/prompt tools; it does not grant shell access. The local API, ACP, cancellation, full Python command parity, and executable plugin system remain incomplete. Global JSON config inspection and personal-layer writes are implemented; `.env` management remains incomplete.
+- MCP stdio supports 2026-07-28 stateless discovery/request envelopes and the 2025-11-25 initialize handshake, with bounded status/model/prompt tools and no shell access. The local API, ACP, cancellation, full Python command parity, and executable plugin system remain incomplete. Global JSON config inspection and personal-layer writes are implemented; `.env` management remains incomplete.
 - Phase 1 is merged in `db366ed`; phase 2 create/resume and chat management are merged in `7f6c739` and `863f741`. The `native-chat-locking` branch adds exclusive per-chat process locks; local Harness validation passed 35 library and 14 process/parity tests plus format, Clippy, and release build.
 - The local `caffeine` install points to the verified `main` binary at `~/.local/share/caffeine-cli/releases/local-isolated-chat-20261218/`; `caffeine-prior-main` preserves the previous installed binary, earlier builds remain available by versioned path and aliases, and `caffeine-previous` retains the official release binary. Python `a0lite` was not replaced.
 - Existing checks and release facts are maintained in [QUALITY_PLAN.md](QUALITY_PLAN.md). Re-read CI and GitHub state before release actions.
@@ -85,7 +85,7 @@ Every command in the published native catalog is implemented or explicitly retir
 ### Tasks
 
 - [ ] Define versioned request, event, error, capability, and cancellation types independent of transports.
-- [~] Implement MCP stdio first, with bounded frames, clean stdout, tool discovery, per-request authorization, and structured errors. Current server supports initialize/ping/tools/list/call, with status, models, and shell-disabled ask tools through the shared turn service; OS process access is the trust boundary, and cancellation is pending.
+- [~] Implement MCP stdio first, with bounded frames, clean stdout, tool discovery, per-request authorization, and structured errors. Current server supports modern discovery/requests and the legacy initialize/ping/tools/list/call flow, with status, models, and shell-disabled ask tools through the shared turn service; OS process access is the trust boundary, and cancellation is pending.
 - [ ] Implement a loopback-only local API with explicit bind control, authentication token handling, request limits, and session ownership.
 - [ ] Implement ACP over the same dispatcher with correct lifecycle, resume, cancellation, and capability negotiation.
 - [ ] Ensure CLI, MCP, API, and ACP call the same runtime services; adapters may translate envelopes but may not duplicate agent logic.

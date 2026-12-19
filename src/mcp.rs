@@ -47,10 +47,9 @@ pub fn run() -> std::process::ExitCode {
         };
         if let RequestResult::Response(response) =
             handle_request(&request, &mut initialize_seen, &mut initialized)
+            && write_response(&mut output, response).is_err()
         {
-            if write_response(&mut output, response).is_err() {
-                return std::process::ExitCode::FAILURE;
-            }
+            return std::process::ExitCode::FAILURE;
         }
     }
 }
@@ -145,6 +144,31 @@ fn handle_request(
         }
         return RequestResult::Notification;
     };
+    let params = object.get("params").cloned().unwrap_or_else(|| json!({}));
+    let protocol_version = params
+        .get("_meta")
+        .and_then(|meta| meta.get("io.modelcontextprotocol/protocolVersion"))
+        .and_then(Value::as_str);
+    if method == "server/discover" {
+        return RequestResult::Response(json!({
+            "jsonrpc":"2.0", "id":id, "result":{
+                "cacheScope":"public",
+                "capabilities":{"tools":{}},
+                "resultType":"complete",
+                "supportedVersions":["2026-07-28","2025-11-25","2025-06-18","2025-03-26","2024-11-05"],
+                "ttlMs":300000,
+                "_meta":server_info_meta()
+            }
+        }));
+    }
+    let modern = protocol_version == Some("2026-07-28");
+    if protocol_version.is_some_and(|version| !matches!(version, "2026-07-28" | "2025-11-25")) {
+        return RequestResult::Response(error_response(
+            id,
+            -32022,
+            "unsupported MCP protocol version",
+        ));
+    }
     if method == "initialize" {
         if *initialize_seen {
             return RequestResult::Response(error_response(
@@ -154,10 +178,9 @@ fn handle_request(
             ));
         }
         *initialize_seen = true;
-    } else if !*initialized && method != "ping" {
+    } else if !modern && !*initialized && method != "ping" {
         return RequestResult::Response(error_response(id, -32002, "server is not initialized"));
     }
-    let params = object.get("params").cloned().unwrap_or_else(|| json!({}));
     let result = match method {
         "initialize" => {
             let requested = params
@@ -165,20 +188,37 @@ fn handle_request(
                 .and_then(Value::as_str)
                 .unwrap_or("2024-11-05");
             let protocol_version = match requested {
-                "2024-11-05" | "2025-03-26" | "2025-06-18" => requested,
+                "2024-11-05" | "2025-03-26" | "2025-06-18" | "2025-11-25" => requested,
                 _ => "2024-11-05",
             };
             json!({"protocolVersion":protocol_version,"capabilities":{"tools":{}},"serverInfo":{"name":"caffeine","version":env!("CARGO_PKG_VERSION")}})
         }
+        "ping" if modern => json!({"resultType":"complete","_meta":server_info_meta()}),
         "ping" => json!({}),
-        "tools/list" => json!({"tools":tools()}),
+        "tools/list" => {
+            if modern {
+                json!({"tools":tools(),"resultType":"complete","cacheScope":"public","ttlMs":300000,"_meta":server_info_meta()})
+            } else {
+                json!({"tools":tools()})
+            }
+        }
         "tools/call" => match call_tool(&params) {
-            Ok(result) => result,
+            Ok(mut result) => {
+                if modern {
+                    result["resultType"] = json!("complete");
+                    result["_meta"] = server_info_meta();
+                }
+                result
+            }
             Err(message) => return RequestResult::Response(error_response(id, -32602, &message)),
         },
         _ => return RequestResult::Response(error_response(id, -32601, "method not found")),
     };
     RequestResult::Response(json!({"jsonrpc":"2.0","id":id,"result":result}))
+}
+
+fn server_info_meta() -> Value {
+    json!({"io.modelcontextprotocol/serverInfo":{"name":"caffeine","version":env!("CARGO_PKG_VERSION")}})
 }
 
 fn tools() -> Value {

@@ -840,7 +840,7 @@ fn mcp_stdio_initializes_lists_tools_and_invokes_status() -> Result<(), Box<dyn 
         let stdin = child.stdin.as_mut().expect("child stdin is piped");
         writeln!(
             stdin,
-            "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{{\"protocolVersion\":\"2024-11-05\"}}}}"
+            "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{{\"protocolVersion\":\"2025-11-25\"}}}}"
         )?;
         writeln!(
             stdin,
@@ -873,6 +873,7 @@ fn mcp_stdio_initializes_lists_tools_and_invokes_status() -> Result<(), Box<dyn 
         .collect::<Result<Vec<_>, _>>()?;
     assert_eq!(lines.len(), 4);
     assert_eq!(lines[0]["id"], 1);
+    assert_eq!(lines[0]["result"]["protocolVersion"], "2025-11-25");
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "caffeine");
     assert_eq!(lines[1]["id"], 2);
     assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 3);
@@ -892,6 +893,71 @@ fn mcp_stdio_initializes_lists_tools_and_invokes_status() -> Result<(), Box<dyn 
         .map_err(|_| "MCP provider fixture panicked")??;
     assert_eq!(request["model"], "mcp-model");
     assert!(request.get("tools").is_none());
+    Ok(())
+}
+
+#[test]
+fn mcp_modern_protocol_discovers_and_serves_tools_without_a_handshake()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Write;
+    let home = TempHome(std::env::temp_dir().join(format!(
+        "caffeine-mcp-modern-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+    )));
+    std::fs::create_dir_all(&home.0)?;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_caffeine"))
+        .arg("mcp")
+        .env("HOME", &home.0)
+        .env("CAFFEINE_HOME", home.0.join(".caffeine-cli"))
+        .current_dir(&home.0)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    {
+        let stdin = child.stdin.as_mut().expect("child stdin is piped");
+        let meta = serde_json::json!({
+            "io.modelcontextprotocol/protocolVersion":"2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities":{}
+        });
+        for (id, method) in [(1, "server/discover"), (2, "tools/list")] {
+            let request = serde_json::json!({
+                "jsonrpc":"2.0", "id":id, "method":method, "params":{"_meta":meta.clone()}
+            });
+            writeln!(stdin, "{request}")?;
+        }
+    }
+    drop(child.stdin.take());
+    let output = child.wait_with_output()?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    let responses = String::from_utf8(output.stdout)?
+        .lines()
+        .map(serde_json::from_str::<serde_json::Value>)
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(responses.len(), 2);
+    assert!(
+        responses[0]["result"]["supportedVersions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "2026-07-28")
+    );
+    assert_eq!(
+        responses[0]["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+        "caffeine"
+    );
+    assert_eq!(responses[1]["result"]["resultType"], "complete");
+    assert_eq!(responses[1]["result"]["tools"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        responses[1]["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+        "caffeine"
+    );
     Ok(())
 }
 
